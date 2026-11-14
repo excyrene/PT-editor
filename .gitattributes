@@ -3,9 +3,13 @@
 
 # 二进制资源
 *.png binary
+*.ico binary
 *.jpg binary
 *.jpeg binary
 *.webp binary
-*.ico binary
 *.ttf binary
 *.otf binary
+
+# Windows 批处理必须是 CRLF，LF 会让 cmd.exe 解析错位
+*.cmd text eol=crlf
+*.bat text eol=crlf

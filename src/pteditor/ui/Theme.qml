@@ -12,7 +12,7 @@ QtObject {
     readonly property color textDim: "#5f6779"
 
     readonly property color accent: "#f0b429"
-    readonly property color accentSoft: "#f0b42922"
+    readonly property color accentSoft: "#22f0b429"   // #AARRGGBB：13% 琥珀
     readonly property color accentAlt: "#4dd4c0"
     readonly property color danger: "#ef6b73"
 

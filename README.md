@@ -23,10 +23,19 @@ PNG 元数据查看器需要读本地文件、写回文件、批量扫描目录�
 
 ## 运行
 
+**双击 `PT Editor.cmd` 即可**（或把 `PT Editor.lnk` 拖到桌面）。
+
+首次使用需要先准备环境：
+
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m pip install -e .
+```
+
+之后也可以用命令行启动（便于看日志）：
+
+```powershell
 .\.venv\Scripts\python.exe -m pteditor
 ```
 
@@ -34,6 +43,12 @@ python -m venv .venv
 
 ```powershell
 .\.venv\Scripts\python.exe -m pteditor --smoke-test
+```
+
+界面自截图（文档配图 / 无人值守验证）：
+
+```powershell
+.\.venv\Scripts\python.exe -m pteditor --screenshot out.png
 ```
 
 测试：

@@ -10,13 +10,15 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, QUrl
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickWindow
 
 from pteditor import __app_name__, __version__
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 MAIN_QML = UI_DIR / "Main.qml"
+ICON_PATH = Path(__file__).resolve().parent / "resources" / "icon.ico"
 
 
 def _smoke_requested(argv: list[str]) -> bool:
@@ -24,11 +26,23 @@ def _smoke_requested(argv: list[str]) -> bool:
     return "--smoke-test" in argv or os.environ.get("PTEDITOR_SMOKE") == "1"
 
 
+def _flag_value(argv: list[str], flag: str) -> str | None:
+    """取 `--flag value` 或 `--flag=value` 的值。"""
+    for index, item in enumerate(argv):
+        if item == flag and index + 1 < len(argv):
+            return argv[index + 1]
+        if item.startswith(f"{flag}="):
+            return item.split("=", 1)[1]
+    return None
+
+
 def create_application(argv: list[str]) -> QGuiApplication:
     app = QGuiApplication(argv)
     app.setApplicationName(__app_name__)
     app.setOrganizationName("pt-editor")
     app.setApplicationVersion(__version__)
+    if ICON_PATH.is_file():
+        app.setWindowIcon(QIcon(str(ICON_PATH)))
     return app
 
 
@@ -54,7 +68,24 @@ def main(argv: list[str] | None = None) -> int:
         QTimer.singleShot(2000, lambda: _report_window(root, "2s"))
         QTimer.singleShot(2600, app.quit)
 
+    screenshot = _flag_value(argv, "--screenshot")
+    if screenshot:
+        QTimer.singleShot(1500, lambda: _save_screenshot(engine, screenshot, app))
+
     return app.exec()
+
+
+def _save_screenshot(engine: QQmlApplicationEngine, path: str, app) -> None:
+    """截取窗口自身内容（用于文档配图与无人值守的界面验证）。"""
+    try:
+        root = engine.rootObjects()[0]
+        image = QQuickWindow.grabWindow(root)
+        ok = image.save(path)
+        print(f"[screenshot] {path} ok={ok} {image.width()}x{image.height()}", flush=True)
+    except Exception as exc:  # noqa: BLE001 - 截图失败不应让进程卡住
+        print(f"[screenshot] failed: {exc!r}", flush=True)
+    finally:
+        app.quit()
 
 
 def _report_window(root, tag: str) -> None:

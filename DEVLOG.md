@@ -83,6 +83,7 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | P0 | 清理 Electron 残留、Python 包骨架、`.venv`、QML 空窗口、首次提交 | ✅ 完成 |
+| P0.5 | 双击入口（`PT Editor.cmd` + 快捷方式）、应用图标、`--screenshot` 自截图 | ✅ 完成 |
 | P1 | PNG 块编解码（解析/重建/CRC32/三种文本块）+ 单元测试 | ✅ 完成 |
 | P2 | 角色卡 v1/v2/v3 解析与归一化 + 单元测试 | ⬜ |
 | P3 | Python ↔ QML 桥接、文件选择、图片预览、状态栏 | ⬜ |
@@ -177,6 +178,34 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 **下一步（P2）**
 
 `card.py`：识别 `chara` / `ccv3`，处理 base64 与裸 JSON 两种值，V1/V2/V3 归一化到统一视图，并保证“未知字段原样保留”。
+
+### 2026-11-15 · P0.5 双击入口与图标
+
+用户反馈“东西在哪里，能不能像 exe 一样点开”——这个反馈是对的：只有 `python -m pteditor` 的话，对使用者来说等于没有入口。
+
+**做了什么**
+
+- `PT Editor.cmd`：双击启动，自动切到脚本所在目录，找不到 `.venv` 时给出可复制的修复命令。
+- `PT Editor.lnk`：指向该 `.cmd` 的快捷方式，图标来自 `icon.ico`，可直接拖到桌面/开始菜单。
+- `src/pteditor/resources/icon.ico`：程序生成（`tools/make_icon.py`），多尺寸 16–256，Windows 支持 PNG 压缩的 ICO。
+- `app.py`：`setWindowIcon`，任务栏与标题栏显示自制图标。
+- `--screenshot 路径`：用 `QQuickWindow.grabWindow()` 截取窗口自身内容后退出，供文档配图与无人值守验证。
+
+**踩到的坑**
+
+| 坑 | 现象 | 解决 |
+|---|---|---|
+| `.cmd` 用 LF 换行 | cmd.exe 解析错位，报 `'al' 不是内部或外部命令`，`if (...)` 块整体失效 | 写文件时强制 CRLF，并在 `.gitattributes` 固定 `*.cmd eol=crlf` |
+| QML 颜色 `#RRGGBBAA` | 按 CSS 习惯写 `#f0b42922`，被 Qt 解释成 `#AARRGGBB`，按钮变成 94% 不透明的暗红 | 改成 `#22f0b429`，并在注释里标注 |
+| `root.grabWindow()` | 报 `QWindow object has no attribute grabWindow` | 用 `QQuickWindow.grabWindow(root)` 静态调用 |
+| 从后台进程启动 | 窗口不会自动到前台 | 已在 P0 用 `raise() + requestActivate()` 处理；从资源管理器双击不受此限制 |
+
+**验证**
+
+- 双击 `.cmd`（模拟方式：`Start-Process "PT Editor.cmd"`）→ `pythonw` 进程存活，主窗口标题为 `PT Editor · PNG 元数据查看器`。
+- `--screenshot` 输出 2200×1344（200% DPI），界面元素完整。
+- `.venv\Scripts\pythonw.exe` 在 venv 中会派生一个子进程再运行解释器，任务管理器看到两个同名进程属正常现象。
+
 
 
 ---
