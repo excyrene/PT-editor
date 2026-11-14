@@ -1,0 +1,68 @@
+# PT Editor
+
+图形化查看与编辑 PNG 内嵌元数据，重点面向 [SillyTavern](https://github.com/SillyTavern/SillyTavern) 角色卡（`chara` / `ccv3`）。
+
+> 状态：**0.1.0 开发中**（P0 骨架完成，功能尚未可用）。进度见 [DEVLOG.md](DEVLOG.md)。
+
+## 为什么是桌面应用
+
+PNG 元数据查看器需要读本地文件、写回文件、批量扫描目录。浏览器里做不到这些，网页版会变成“上传 → 服务器处理 → 下载”。本项目用 Python + PySide6（Qt Quick）做原生窗口，不打包浏览器内核。
+
+## 计划中的能力
+
+- 拖入 PNG，立即显示图片、尺寸、体积、SHA-256
+- 解析全部文本块：`tEXt` / `zTXt` / `iTXt`，并展示所有 PNG 块的原始结构
+- 识别角色卡 V1 / V2 / V3，字段分组编辑（描述、性格、场景、开场白、示例对话、标签、创作者备注等）
+- 保存为新文件 / 覆盖（自动备份），仅改写元数据块，不重编码图像
+- 导出、导入角色卡 JSON
+
+## 环境要求
+
+- Windows 10/11
+- Python 3.10+（本机为 3.14.3）
+
+## 运行
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe -m pteditor
+```
+
+无头自检（不弹窗，验证 QML 可加载）：
+
+```powershell
+.\.venv\Scripts\python.exe -m pteditor --smoke-test
+```
+
+测试：
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+## 目录结构
+
+```
+src/pteditor/
+├── app.py          # 启动入口：QGuiApplication + QQmlApplicationEngine
+├── pngchunks.py    # （P1）PNG 块解析/重建、CRC32、三种文本块编解码
+├── card.py         # （P2）角色卡 v1/v2/v3 归一化与写回
+└── ui/
+    ├── Main.qml    # 主窗口
+    └── Theme.qml   # 配色、圆角、字体集中定义
+tests/              # pytest
+docs/               # 格式说明（随阶段补充）
+samples/            # 本地测试用角色卡（不入库）
+```
+
+## 版本管理
+
+- 每个阶段一个提交，提交信息采用 `feat:` / `fix:` / `docs:` / `chore:` / `test:` 前缀
+- 版本遵循语义化版本；变更记录见 `CHANGELOG.md`（P7 建立）
+- 仓库仅覆盖本项目目录，不含 `samples/` 中的真实角色卡
+
+## 许可
+
+MIT（计划）

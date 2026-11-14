@@ -1,0 +1,40 @@
+# 依赖与构建产物
+.venv/
+node_modules/          # 2026-11-15 曾短暂使用 Electron，已弃用
+dist/
+build/
+out/
+release/
+*.spec
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# 日志与临时文件
+*.log
+npm-debug.log*
+.tmp/
+tmp/
+*.bak
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.suo
+*.swp
+
+# 本地测试素材（角色卡可能含个人数据，不入库）
+samples/
+!samples/.gitkeep
