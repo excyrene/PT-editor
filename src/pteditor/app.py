@@ -29,7 +29,6 @@ def create_application(argv: list[str]) -> QGuiApplication:
     app.setApplicationName(__app_name__)
     app.setOrganizationName("pt-editor")
     app.setApplicationVersion(__version__)
-    app.setApplicationDisplayName(__app_name__)
     return app
 
 
@@ -49,4 +48,35 @@ def main(argv: list[str] | None = None) -> int:
         # 给渲染与绑定一点时间，触发潜在的 QML 警告后再退出
         QTimer.singleShot(1200, app.quit)
 
+    if "--diagnose" in argv:
+        root = engine.rootObjects()[0]
+        _report_window(root, "load")
+        QTimer.singleShot(2000, lambda: _report_window(root, "2s"))
+        QTimer.singleShot(2600, app.quit)
+
     return app.exec()
+
+
+def _report_window(root, tag: str) -> None:
+    """排查用：打印 QML 根窗口的实际状态。"""
+    from PySide6.QtCore import QPoint
+
+    try:
+        pos = root.position() if hasattr(root, "position") else QPoint(0, 0)
+        screen = root.screen()
+        geo = screen.geometry() if screen else None
+        avail = screen.availableGeometry() if screen else None
+        print(
+            f"[diag:{tag}] type={type(root).__name__} "
+            f"visible={root.property('visible')} "
+            f"win={root.property('width')}x{root.property('height')} "
+            f"pos={pos.x()},{pos.y()} "
+            f"winId={root.winId()} "
+            f"screen={screen.name() if screen else None} "
+            f"dpr={screen.devicePixelRatio() if screen else None} "
+            f"geo={geo.width()}x{geo.height()}+{geo.x()}+{geo.y()} "
+            f"avail={avail.width()}x{avail.height()}+{avail.x()}+{avail.y()}",
+            flush=True,
+        )
+    except Exception as exc:  # noqa: BLE001 - 诊断代码不应对应用造成影响
+        print(f"[diag:{tag}] failed: {exc!r}", flush=True)

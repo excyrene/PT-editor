@@ -5,13 +5,21 @@ import QtQuick.Layouts
 Window {
     id: root
 
-    width: 1100
-    height: 740
-    minimumWidth: 900
-    minimumHeight: 620
+    width: Math.min(1100, Screen.desktopAvailableWidth - 80)
+    height: Math.min(740, Screen.desktopAvailableHeight - 80)
+    minimumWidth: Math.min(880, Screen.desktopAvailableWidth - 120)
+    minimumHeight: Math.min(600, Screen.desktopAvailableHeight - 120)
     visible: true
     title: qsTr("PT Editor · PNG 元数据查看器")
     color: theme.bg
+
+    // 启动时居中并主动置前：从终端/后台启动时 Windows 不会自动把新窗口带到前台
+    Component.onCompleted: {
+        x = Math.round((Screen.desktopAvailableWidth - width) / 2)
+        y = Math.round((Screen.desktopAvailableHeight - height) / 2)
+        raise()
+        requestActivate()
+    }
 
     Theme { id: theme }
 

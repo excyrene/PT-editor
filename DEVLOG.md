@@ -119,6 +119,25 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 .\.venv\Scripts\python.exe -m pteditor --smoke-test
 ```
 
+**故障排查：窗口“没弹出”**
+
+现象：`python -m pteditor` 进程存活，但看不到窗口。
+
+排查过程（值得记住，以后同类问题直接照这个顺序）：
+
+1. 用 `QT_LOGGING_RULES="qt.qpa.*=true"` 观察 Qt 平台插件日志 → 平台插件加载正常，`CreateWindowEx` 成功，说明窗口确实创建了。
+2. 加 `--diagnose` 参数打印根窗口状态 → `visible=True`、有 `winId`、`pos=90,40`，说明 QML 层没问题。
+3. 枚举顶层窗口发现窗口在 `(-16000,-16000)` / 被前台窗口覆盖 → 是**可见性/置前**问题，不是崩溃。
+4. 用 DPI 感知的 PowerShell 截图确认（**注意**：PowerShell 默认非 DPI 感知，`CopyFromScreen` 只会截到 2560×1600 屏幕的左上 1280×800，容易误判成“窗口超出屏幕”）。
+
+根因与修复：
+
+- Qt 新建窗口默认不抢前台，从后台进程启动时 Windows 也拒绝焦点切换 → 在 `Component.onCompleted` 里显式 `raise()` + `requestActivate()`。
+- 固定尺寸在 200% 缩放的屏幕上过大 → 改为 `Math.min(1100, Screen.desktopAvailableWidth - 80)` 并居中。
+- 移除 `setApplicationDisplayName`，避免标题栏出现 “PT Editor · … - PT Editor” 的重复后缀。
+
+留了 `--diagnose` 参数（打印窗口/屏幕状态后自动退出），后续调布局可复用。
+
 **下一步（P1）**
 
 实现 `pngchunks.py`：块解析、CRC32、`tEXt`/`zTXt`/`iTXt` 编解码、重建；配套测试用程序化生成的最小 PNG 做夹具。
