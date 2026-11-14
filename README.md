@@ -42,6 +42,13 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pytest
 ```
 
+查看任意 PNG 的块结构（开发工具，P1 起的解析层）：
+
+```powershell
+.\.venv\Scripts\python.exe -m pteditor.dev.dump 角色卡.png
+.\.venv\Scripts\python.exe -m pteditor.dev.dump 角色卡.png --full
+```
+
 ## 目录结构
 
 ```
