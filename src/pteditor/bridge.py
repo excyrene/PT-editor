@@ -11,6 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QUrl, Slot
 
+from pteditor.card import KNOWN_FIELDS, read_card
 from pteditor.pngchunks import PngError, PngImage
 
 
@@ -20,6 +21,65 @@ def _human_size(size: int) -> str:
     if size < 1024 * 1024:
         return f"{size / 1024:.1f} KB"
     return f"{size / 1024 / 1024:.2f} MB"
+
+
+def _text(value) -> str:
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else str(value)
+
+
+def _string_list(value) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item if isinstance(item, str) else str(item) for item in value]
+
+
+def _card_to_qml(card) -> dict:
+    """CharacterCard → QML 字典（字段名用 camelCase）。"""
+    book = card.get("character_book")
+    book_name = ""
+    book_entries = 0
+    if isinstance(book, dict) and book:
+        book_name = _text(book.get("name"))
+        entries = book.get("entries")
+        book_entries = len(entries) if isinstance(entries, list) else 0
+
+    extensions = card.get("extensions")
+    extension_keys = sorted(extensions) if isinstance(extensions, dict) else []
+    unknown = sorted(key for key in card.data if key not in KNOWN_FIELDS)
+
+    extras = []
+    if book:
+        extras.append(f"世界书 {book_name or '（未命名）'} · {book_entries} 条")
+    if extension_keys:
+        extras.append(f"扩展 {len(extension_keys)} 个")
+    if unknown:
+        extras.append(f"保留未知字段 {len(unknown)} 个")
+
+    return {
+        "versionLabel": card.version_label,
+        "spec": card.spec,
+        "specVersion": card.spec_version,
+        "keyword": card.keyword,
+        "name": card.name,
+        "creator": _text(card.get("creator")),
+        "characterVersion": _text(card.get("character_version")),
+        "nickname": _text(card.get("nickname")),
+        "description": _text(card.get("description")),
+        "personality": _text(card.get("personality")),
+        "scenario": _text(card.get("scenario")),
+        "firstMes": _text(card.get("first_mes")),
+        "mesExample": _text(card.get("mes_example")),
+        "creatorNotes": _text(card.get("creator_notes")),
+        "systemPrompt": _text(card.get("system_prompt")),
+        "postHistoryInstructions": _text(card.get("post_history_instructions")),
+        "tags": _string_list(card.get("tags")),
+        "alternateGreetings": _string_list(card.get("alternate_greetings")),
+        "extensionKeys": extension_keys,
+        "unknownFields": unknown,
+        "extraSummary": " · ".join(extras),
+    }
 
 
 class Bridge(QObject):
@@ -80,6 +140,8 @@ class Bridge(QObject):
                 entry["kind"] = chunk.type
             chunks.append(entry)
 
+        card, card_error = read_card(image)
+
         return {
             "ok": True,
             "path": str(file_path),
@@ -99,6 +161,8 @@ class Bridge(QObject):
             "textCount": len(texts),
             "crcErrors": len(image.crc_error_chunks()),
             "trailing": len(image.trailing),
+            "card": _card_to_qml(card) if card is not None else None,
+            "cardError": card_error or "",
             "chunks": chunks,
             "texts": [
                 {

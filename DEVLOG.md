@@ -85,7 +85,7 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 | P0 | 清理 Electron 残留、Python 包骨架、`.venv`、QML 空窗口、首次提交 | ✅ 完成 |
 | P0.5 | 双击入口（`PT Editor.cmd` + 快捷方式）、应用图标、`--screenshot` 自截图 | ✅ 完成 |
 | P1 | PNG 块编解码（解析/重建/CRC32/三种文本块）+ 单元测试 | ✅ 完成 |
-| P2 | 角色卡 v1/v2/v3 解析与归一化 + 单元测试 | ⬜ |
+| P2 | 角色卡 v1/v2/v3 解析与归一化 + 单元测试 | ✅ 完成 |
 | P3 | Python ↔ QML 桥接、文件选择、图片预览、状态栏 | ✅ 完成 |
 | P4 | 角色卡编辑器（基本信息/设定/对话/扩展、标签、多开场白） | ⬜ |
 | P5 | 原始 JSON 视图、块级详情 | ⬜ |
@@ -233,7 +233,41 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 
 `card.py`：识别 `chara` / `ccv3`，base64 与裸 JSON 容错，V1/V2/V3 归一化，未知字段保留；随后接进“角色卡”页签。
 
+### 2026-11-15 · P2 角色卡解析与“角色卡”页签
 
+**做了什么**
+
+- `src/pteditor/card.py`
+  - `read_card(image)`：按 `ccv3` → `chara` 顺序找卡，某个坏了自动回退，全部坏掉才报错。
+  - `decode_payload`：先试裸 JSON，再试 base64（容忍换行、缺 padding、BOM）。
+  - `normalize`：识别 V1/V2/V3，V1 的 `char_name` / `char_persona` 等旧名映射到 V2 字段，其余未知字段原样留在 `data` 里。
+  - `CharacterCard.to_v2_dict` / `to_v3_dict` / `png_payloads` / `apply_to_png`：写回时同时产出 `chara`（V2 视图）与 `ccv3`（V3 视图），V3 独有字段不写进 V2。
+- `tests/test_card.py`：20 个用例，覆盖编解码、V1/V2/V3、写回、从 PNG 读取（含 `iTXt` 中文、坏卡回退）。
+- `dev/dump.py --card`：命令行直接打印卡片字段，不再显示 base64 大段文本。
+- `bridge.py`：`load()` 增加 `card` / `cardError`，字段转成 QML 友好的 camelCase。
+- 新组件 `CardTab.qml` + `CardField.qml`：版本徽章、名字、作者/版本/来源块、标签、各文本字段、备用开场白列表、扩展/未知字段摘要。
+
+**页签顺序改动**
+
+改为 `角色卡 / 块结构 / 文本块`（0/1/2），`--tab` 语义随之变化；未指定 `--tab` 时不再强制覆盖当前页，普通 PNG 自动落在“块结构”。
+
+**踩到的坑**
+
+| 坑 | 现象 | 原因 / 解决 |
+|---|---|---|
+| Python `None` 传到 QML 是 `undefined` 而不是 `null` | `result.card !== null` 恒为真，普通 PNG 的状态栏读 `versionLabel` 直接 `TypeError` | QML 里统一用真值判断（`if (result.card)`、`!!tab.card`） |
+| `tEXt` 只能存 Latin-1 | 测试里往 `tEXt` 写中文直接抛 `UnicodeEncodeError` | 测试改用 ASCII 垃圾数据；真实中文卡仍是 `iTXt`/base64 |
+| 测试导入 `tests.test_pngchunks.make_png` | 需要 `tests` 是包才能导入 | 已有 `tests/__init__.py`；也可用 `from tests.test_pngchunks import make_png` |
+
+**验证**
+
+- `pytest` 44 passed（P1 的 24 + 卡片 20）。
+- `dump --card samples/sample-card.png`：V2、名字/作者/标签/2 条备用开场白全部正确。
+- 截图：带卡文件默认打开“角色卡”页签；普通 PNG 隐藏“角色卡”页签并落在“块结构”。
+
+**下一步（P4）**
+
+字段编辑器：文本框改为 `TextArea` + 脏标记，标签增删、备用开场白增删排序，保存时走 `apply_to_png`。
 
 
 ---

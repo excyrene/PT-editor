@@ -32,9 +32,13 @@ Window {
         var result = bridge.load(path)
         if (result.ok) {
             fileData = result
-            currentTab = 0
+            currentTab = result.card ? 0 : 1
             statusText = qsTr("已载入 ") + result.name + " · " + result.chunkCount
                          + qsTr(" 个块 · ") + result.textCount + qsTr(" 个文本块")
+            if (result.card)
+                statusText += qsTr(" · 角色卡 ") + result.card.versionLabel
+            if (result.cardError !== "")
+                statusText = qsTr("角色卡解析失败：") + result.cardError
         } else {
             statusIsError = true
             statusText = result.error
@@ -55,7 +59,8 @@ Window {
         requestActivate()
         if (startupPath) {
             root.openPath(startupPath)
-            root.currentTab = startupTab
+            if (startupTab >= 0)
+                root.currentTab = startupTab
         }
     }
 
@@ -152,6 +157,7 @@ Window {
 
                         Repeater {
                             model: [
+                                { title: qsTr("角色卡"), count: root.fileData && root.fileData.card ? 1 : 0 },
                                 { title: qsTr("块结构"), count: root.fileData ? root.fileData.chunkCount : 0 },
                                 { title: qsTr("文本块"), count: root.fileData ? root.fileData.textCount : 0 }
                             ]
@@ -160,6 +166,7 @@ Window {
                                 Layout.preferredHeight: 30
                                 implicitWidth: labelText.implicitWidth + 28
                                 radius: 7
+                                visible: index !== 0 || !!(root.fileData && root.fileData.card)
                                 color: root.currentTab === index ? theme.accentSoft : "transparent"
                                 border.width: 1
                                 border.color: root.currentTab === index ? theme.accent : "transparent"
@@ -167,7 +174,7 @@ Window {
                                 Text {
                                     id: labelText
                                     anchors.centerIn: parent
-                                    text: modelData.title + "  " + modelData.count
+                                    text: modelData.title + (index === 0 ? "" : "  " + modelData.count)
                                     color: root.currentTab === index ? theme.accent : theme.textMuted
                                     font.pixelSize: 11
                                     font.bold: root.currentTab === index
@@ -212,15 +219,21 @@ Window {
                         border.color: theme.border
                         clip: true
 
-                        ChunksTab {
+                        CardTab {
                             anchors.fill: parent
                             visible: root.currentTab === 0
+                            card: root.fileData ? root.fileData.card : null
+                        }
+
+                        ChunksTab {
+                            anchors.fill: parent
+                            visible: root.currentTab === 1
                             chunks: root.fileData ? root.fileData.chunks : []
                         }
 
                         TextsTab {
                             anchors.fill: parent
-                            visible: root.currentTab === 1
+                            visible: root.currentTab === 2
                             texts: root.fileData ? root.fileData.texts : []
                         }
                     }

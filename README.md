@@ -8,11 +8,15 @@
 
 PNG 元数据查看器需要读本地文件、写回文件、批量扫描目录。浏览器里做不到这些，网页版会变成“上传 → 服务器处理 → 下载”。本项目用 Python + PySide6（Qt Quick）做原生窗口，不打包浏览器内核。
 
-## 计划中的能力
+## 已具备的能力
 
 - 拖入 PNG，立即显示图片、尺寸、体积、SHA-256
 - 解析全部文本块：`tEXt` / `zTXt` / `iTXt`，并展示所有 PNG 块的原始结构
-- 识别角色卡 V1 / V2 / V3，字段分组编辑（描述、性格、场景、开场白、示例对话、标签、创作者备注等）
+- 识别角色卡 V1 / V2 / V3（`ccv3` 优先，`chara` 回退），只读展示各字段、标签与备用开场白
+
+## 计划中的能力
+
+- 字段分组编辑（描述、性格、场景、开场白、示例对话、标签、创作者备注等）
 - 保存为新文件 / 覆盖（自动备份），仅改写元数据块，不重编码图像
 - 导出、导入角色卡 JSON
 
@@ -51,10 +55,10 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pteditor --screenshot out.png
 ```
 
-带文件启动（调试用）：
+带文件启动（调试用；`--tab` 0=角色卡 1=块结构 2=文本块）：
 
 ```powershell
-.\.venv\Scripts\python.exe -m pteditor --open "角色卡.png" --tab 1
+.\.venv\Scripts\python.exe -m pteditor --open "角色卡.png" --tab 2
 ```
 
 测试：
@@ -68,6 +72,7 @@ python -m venv .venv
 ```powershell
 .\.venv\Scripts\python.exe -m pteditor.dev.dump 角色卡.png
 .\.venv\Scripts\python.exe -m pteditor.dev.dump 角色卡.png --full
+.\.venv\Scripts\python.exe -m pteditor.dev.dump 角色卡.png --card   # 解析卡片字段
 ```
 
 ## 目录结构

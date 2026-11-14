@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         "startupPath", _flag_value(argv, "--open") or ""
     )
     engine.rootContext().setContextProperty(
-        "startupTab", int(_flag_value(argv, "--tab") or 0)
+        "startupTab", int(_flag_value(argv, "--tab") or -1)
     )
     engine.load(QUrl.fromLocalFile(str(MAIN_QML)))
     if not engine.rootObjects():
