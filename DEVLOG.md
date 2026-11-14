@@ -86,9 +86,9 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 | P0.5 | 双击入口（`PT Editor.cmd` + 快捷方式）、应用图标、`--screenshot` 自截图 | ✅ 完成 |
 | P1 | PNG 块编解码（解析/重建/CRC32/三种文本块）+ 单元测试 | ✅ 完成 |
 | P2 | 角色卡 v1/v2/v3 解析与归一化 + 单元测试 | ⬜ |
-| P3 | Python ↔ QML 桥接、文件选择、图片预览、状态栏 | ⬜ |
-| P4 | 角色卡字段编辑器（基本信息/设定/对话/扩展、标签、多开场白） | ⬜ |
-| P5 | 元数据表格 + 原始 JSON 视图 + 块级详情 | ⬜ |
+| P3 | Python ↔ QML 桥接、文件选择、图片预览、状态栏 | ✅ 完成 |
+| P4 | 角色卡编辑器（基本信息/设定/对话/扩展、标签、多开场白） | ⬜ |
+| P5 | 原始 JSON 视图、块级详情 | ⬜ |
 | P6 | 保存副本 / 覆盖自动备份 / JSON 导入导出 / 快捷键 | ⬜ |
 | P7 | 文档、CHANGELOG、tag `v0.1.0`、PyInstaller 打包 | ⬜ |
 
@@ -205,6 +205,34 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 - 双击 `.cmd`（模拟方式：`Start-Process "PT Editor.cmd"`）→ `pythonw` 进程存活，主窗口标题为 `PT Editor · PNG 元数据查看器`。
 - `--screenshot` 输出 2200×1344（200% DPI），界面元素完整。
 - `.venv\Scripts\pythonw.exe` 在 venv 中会派生一个子进程再运行解释器，任务管理器看到两个同名进程属正常现象。
+
+### 2026-11-15 · P3 打开文件、预览与块列表
+
+**做了什么**
+
+- `src/pteditor/bridge.py`：`Bridge(QObject)` 暴露给 QML，`load(path)` 返回结构化字典（文件信息、全部块、全部文本块）。
+- `ui/` 拆成组件：`Main.qml`（窗口与状态）、`InfoPanel.qml`（预览+文件信息）、`ChunksTab.qml`（块表格）、`TextsTab.qml`（文本块卡片）、`InfoRow.qml`、`AccentButton.qml`、`EmptyState.qml`。
+- 支持拖拽整窗接收、文件对话框、标题显示文件名、状态栏显示块数。
+- 新增 `--open <路径>` 与 `--tab <0|1>`，便于无人值守截图与调试。
+
+**踩到的坑（这次很值钱）**
+
+| 坑 | 现象 | 原因 / 解决 |
+|---|---|---|
+| 组件里声明 `property var data` | 界面框架正常，但组件内部所有子元素凭空消失，且**没有任何 QML 报错** | `data` 是 `Item` 的默认属性，所有子元素本来要写进 `data`；同名属性把子元素列表顶掉了。改名为 `fileData` |
+| 用 PowerShell `Get-Content -Raw` + `Set-Content` 改源码 | 中文变成 `�?`，QML 报 `Expected token` | `Get-Content` 默认按 cp936 读取 UTF-8 文件。**结论：改源码只用编辑工具，不用 PowerShell 回写** |
+| `QML` 报错被吞 | 界面空白但无提示 | `QQmlApplicationEngine.warnings` 默认只输出到 stderr；本次接入了 `engine.warnings` 统一打印，后续空白界面先看这个 |
+
+**验证**
+
+- `--open samples/sample-card.png` 截图：7 个块全部列出，`chara` 行高亮，CRC 列全 `ok`，左侧预览与 SHA-256 正常。
+- `--tab 1`：文本块页签显示 `[tEXt] chara 452 字符`。
+- `pytest` 24 passed，`--smoke-test` 通过。
+
+**下一步（P2）**
+
+`card.py`：识别 `chara` / `ccv3`，base64 与裸 JSON 容错，V1/V2/V3 归一化，未知字段保留；随后接进“角色卡”页签。
+
 
 
 

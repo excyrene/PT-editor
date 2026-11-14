@@ -51,6 +51,12 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pteditor --screenshot out.png
 ```
 
+带文件启动（调试用）：
+
+```powershell
+.\.venv\Scripts\python.exe -m pteditor --open "角色卡.png" --tab 1
+```
+
 测试：
 
 ```powershell

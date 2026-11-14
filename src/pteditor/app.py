@@ -15,6 +15,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
 from pteditor import __app_name__, __version__
+from pteditor.bridge import Bridge
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 MAIN_QML = UI_DIR / "Main.qml"
@@ -53,6 +54,15 @@ def main(argv: list[str] | None = None) -> int:
     app = create_application(argv)
 
     engine = QQmlApplicationEngine()
+    engine.warnings.connect(_print_qml_warnings)
+    bridge = Bridge()
+    engine.rootContext().setContextProperty("bridge", bridge)
+    engine.rootContext().setContextProperty(
+        "startupPath", _flag_value(argv, "--open") or ""
+    )
+    engine.rootContext().setContextProperty(
+        "startupTab", int(_flag_value(argv, "--tab") or 0)
+    )
     engine.load(QUrl.fromLocalFile(str(MAIN_QML)))
     if not engine.rootObjects():
         print(f"[pt-editor] QML 加载失败：{MAIN_QML}", file=sys.stderr)
@@ -73,6 +83,11 @@ def main(argv: list[str] | None = None) -> int:
         QTimer.singleShot(1500, lambda: _save_screenshot(engine, screenshot, app))
 
     return app.exec()
+
+
+def _print_qml_warnings(warnings) -> None:
+    for warning in warnings:
+        print(f"[qml] {warning.toString()}", file=sys.stderr, flush=True)
 
 
 def _save_screenshot(engine: QQmlApplicationEngine, path: str, app) -> None:

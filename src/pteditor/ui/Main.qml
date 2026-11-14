@@ -1,6 +1,7 @@
-import QtQuick
+﻿import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 Window {
     id: root
@@ -10,18 +11,53 @@ Window {
     minimumWidth: Math.min(880, Screen.desktopAvailableWidth - 120)
     minimumHeight: Math.min(600, Screen.desktopAvailableHeight - 120)
     visible: true
-    title: qsTr("PT Editor · PNG 元数据查看器")
+    title: root.fileData
+           ? root.fileData.name + " — PT Editor"
+           : qsTr("PT Editor · PNG 元数据查看器")
     color: theme.bg
 
-    // 启动时居中并主动置前：从终端/后台启动时 Windows 不会自动把新窗口带到前台
+    Theme { id: theme }
+
+    property var fileData: null
+    property int currentTab: 0
+    property string statusText: qsTr("就绪 · 拖入或打开 PNG 开始")
+    property bool statusIsError: false
+    property bool dragging: false
+
+    function openPath(path) {
+        if (!path)
+            return
+        statusIsError = false
+        statusText = qsTr("正在读取…")
+        var result = bridge.load(path)
+        if (result.ok) {
+            fileData = result
+            currentTab = 0
+            statusText = qsTr("已载入 ") + result.name + " · " + result.chunkCount
+                         + qsTr(" 个块 · ") + result.textCount + qsTr(" 个文本块")
+        } else {
+            statusIsError = true
+            statusText = result.error
+        }
+    }
+
+    FileDialog {
+        id: fileDialog
+        title: qsTr("选择 PNG 文件")
+        nameFilters: [qsTr("PNG 图片 (*.png)"), qsTr("所有文件 (*.*)")]
+        onAccepted: root.openPath(bridge.path_from_url(selectedFile.toString()))
+    }
+
     Component.onCompleted: {
         x = Math.round((Screen.desktopAvailableWidth - width) / 2)
         y = Math.round((Screen.desktopAvailableHeight - height) / 2)
         raise()
         requestActivate()
+        if (startupPath) {
+            root.openPath(startupPath)
+            root.currentTab = startupTab
+        }
     }
-
-    Theme { id: theme }
 
     ColumnLayout {
         anchors.fill: parent
@@ -30,7 +66,7 @@ Window {
         // ── 顶栏 ────────────────────────────────────────────
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 60
+            Layout.preferredHeight: 58
             color: theme.bgElevated
 
             Rectangle {
@@ -42,8 +78,8 @@ Window {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 22
-                anchors.rightMargin: 22
+                anchors.leftMargin: 20
+                anchors.rightMargin: 16
                 spacing: 10
 
                 Rectangle {
@@ -58,23 +94,24 @@ Window {
                     Text {
                         text: "PT EDITOR"
                         color: theme.text
-                        font.pixelSize: 14
+                        font.pixelSize: 13
                         font.bold: true
                         font.letterSpacing: 2.5
                     }
                     Text {
-                        text: qsTr("PNG 元数据查看器")
+                        text: root.fileData ? root.fileData.name : qsTr("PNG 元数据查看器")
                         color: theme.textDim
                         font.pixelSize: 10
+                        elide: Text.ElideMiddle
+                        Layout.maximumWidth: 420
                     }
                 }
 
                 Item { Layout.fillWidth: true }
 
-                Text {
-                    text: qsTr("未打开文件")
-                    color: theme.textMuted
-                    font.pixelSize: 12
+                AccentButton {
+                    label: qsTr("打开文件")
+                    onClicked: fileDialog.open()
                 }
             }
         }
@@ -84,58 +121,127 @@ Window {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            Rectangle {
-                id: dropZone
-                anchors.centerIn: parent
-                width: Math.min(parent.width - 120, 720)
-                height: 300
-                radius: theme.radius
-                color: theme.bgElevated
-                border.color: theme.border
-                border.width: 1
+            EmptyState {
+                anchors.fill: parent
+                visible: root.fileData === null
+                onPickRequested: fileDialog.open()
+            }
 
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 16
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: 14
+                visible: root.fileData !== null
 
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "⇩"
-                        color: theme.accent
-                        font.pixelSize: 44
-                    }
+                InfoPanel {
+                    Layout.preferredWidth: 340
+                    Layout.fillHeight: true
+                    fileData: root.fileData
+                }
 
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: qsTr("把 PNG 角色卡拖到这里")
-                        color: theme.text
-                        font.pixelSize: 18
-                    }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 0
 
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: qsTr("P0 骨架已就绪 · 解析与预览将在 P1–P4 接入")
-                        color: theme.textDim
-                        font.pixelSize: 12
+                    // 页签
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 38
+                        spacing: 6
+
+                        Repeater {
+                            model: [
+                                { title: qsTr("块结构"), count: root.fileData ? root.fileData.chunkCount : 0 },
+                                { title: qsTr("文本块"), count: root.fileData ? root.fileData.textCount : 0 }
+                            ]
+
+                            Rectangle {
+                                Layout.preferredHeight: 30
+                                implicitWidth: labelText.implicitWidth + 28
+                                radius: 7
+                                color: root.currentTab === index ? theme.accentSoft : "transparent"
+                                border.width: 1
+                                border.color: root.currentTab === index ? theme.accent : "transparent"
+
+                                Text {
+                                    id: labelText
+                                    anchors.centerIn: parent
+                                    text: modelData.title + "  " + modelData.count
+                                    color: root.currentTab === index ? theme.accent : theme.textMuted
+                                    font.pixelSize: 11
+                                    font.bold: root.currentTab === index
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.currentTab = index
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Rectangle {
+                            visible: root.fileData !== null && root.fileData.crcErrors > 0
+                            implicitWidth: crcLabel.implicitWidth + 18
+                            implicitHeight: 22
+                            radius: 5
+                            color: "#22ef6b73"
+                            border.width: 1
+                            border.color: theme.danger
+
+                            Text {
+                                id: crcLabel
+                                anchors.centerIn: parent
+                                text: qsTr("CRC 异常 ") + (root.fileData ? root.fileData.crcErrors : 0)
+                                color: theme.danger
+                                font.pixelSize: 10
+                            }
+                        }
                     }
 
                     Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: 160
-                        height: 34
-                        radius: 8
-                        color: theme.accentSoft
-                        border.color: theme.accent
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.topMargin: 8
+                        radius: theme.radius
+                        color: theme.bgElevated
                         border.width: 1
+                        border.color: theme.border
+                        clip: true
 
-                        Text {
-                            anchors.centerIn: parent
-                            text: qsTr("选择文件…")
-                            color: theme.accent
-                            font.pixelSize: 12
-                            font.bold: true
+                        ChunksTab {
+                            anchors.fill: parent
+                            visible: root.currentTab === 0
+                            chunks: root.fileData ? root.fileData.chunks : []
+                        }
+
+                        TextsTab {
+                            anchors.fill: parent
+                            visible: root.currentTab === 1
+                            texts: root.fileData ? root.fileData.texts : []
                         }
                     }
+                }
+            }
+
+            // 拖拽高亮
+            Rectangle {
+                anchors.fill: parent
+                visible: root.dragging
+                color: "#11f0b429"
+                border.width: 2
+                border.color: theme.accent
+                radius: 6
+
+                Text {
+                    anchors.centerIn: parent
+                    text: qsTr("松开以打开 PNG")
+                    color: theme.accent
+                    font.pixelSize: 16
+                    font.bold: true
                 }
             }
         }
@@ -155,16 +261,16 @@ Window {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 22
-                anchors.rightMargin: 22
+                anchors.leftMargin: 20
+                anchors.rightMargin: 20
 
                 Text {
-                    text: qsTr("就绪")
-                    color: theme.textMuted
+                    Layout.fillWidth: true
+                    text: root.statusText
+                    color: root.statusIsError ? theme.danger : theme.textMuted
                     font.pixelSize: 11
+                    elide: Text.ElideMiddle
                 }
-
-                Item { Layout.fillWidth: true }
 
                 Text {
                     text: "v0.1.0"
@@ -173,6 +279,23 @@ Window {
                     font.family: theme.monoFamily
                 }
             }
+        }
+    }
+
+    // ── 拖拽接收 ────────────────────────────────────────────
+    DropArea {
+        anchors.fill: parent
+        onEntered: function (drag) {
+            if (drag.hasUrls) {
+                root.dragging = true
+                drag.accept()
+            }
+        }
+        onExited: root.dragging = false
+        onDropped: function (drop) {
+            root.dragging = false
+            if (drop.hasUrls && drop.urls.length > 0)
+                root.openPath(bridge.path_from_url(drop.urls[0].toString()))
         }
     }
 }
