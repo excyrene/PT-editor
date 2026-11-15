@@ -7,6 +7,9 @@
 *.md   text eol=lf
 *.toml text eol=lf
 *.json text eol=lf
+LICENSE       text eol=lf
+.gitattributes text eol=lf
+.gitignore    text eol=lf
 
 # Windows 脚本必须是 CRLF，LF 会让 cmd.exe 解析错位
 *.cmd  text eol=crlf
