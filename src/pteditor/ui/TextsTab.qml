@@ -90,10 +90,15 @@ Item {
                         Text {
                             id: body
                             Layout.fillWidth: true
-                            text: modelData.error ? qsTr("⚠ 无法解码：") + modelData.error : modelData.text
-                            color: modelData.error ? theme.danger : theme.textMuted
+                            text: modelData.error
+                                  ? qsTr("⚠ 无法解码：") + modelData.error
+                                  : (modelData.isCard
+                                     ? qsTr("角色卡数据（base64 JSON）· 共 ") + modelData.chars + qsTr(" 字符\n请到「角色卡」页签查看解析后的字段。")
+                                     : modelData.text)
+                            color: modelData.error ? theme.danger
+                                                   : (modelData.isCard ? theme.accent : theme.textMuted)
                             font.pixelSize: 11
-                            font.family: theme.monoFamily
+                            font.family: modelData.isCard ? "" : theme.monoFamily
                             wrapMode: Text.WrapAnywhere
                             maximumLineCount: card.expanded ? -1 : 6
                             elide: Text.ElideRight

@@ -239,6 +239,7 @@ class Bridge(QObject):
                     "text": text.text,
                     "error": text.error or "",
                     "chars": len(text.text),
+                    "isCard": text.keyword in ("chara", "ccv3"),
                 }
                 for text in texts
             ],
