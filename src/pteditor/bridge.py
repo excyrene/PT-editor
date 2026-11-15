@@ -6,13 +6,30 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QUrl, Slot
+from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
-from pteditor.card import KNOWN_FIELDS, read_card
+from pteditor.card import KNOWN_FIELDS, CharacterCard, read_card
 from pteditor.pngchunks import PngError, PngImage
+
+# 允许界面直接改写的文本字段（QML camelCase → 卡片字段名）
+EDITABLE_FIELDS = {
+    "name": "name",
+    "nickname": "nickname",
+    "creator": "creator",
+    "characterVersion": "character_version",
+    "description": "description",
+    "personality": "personality",
+    "scenario": "scenario",
+    "firstMes": "first_mes",
+    "mesExample": "mes_example",
+    "creatorNotes": "creator_notes",
+    "systemPrompt": "system_prompt",
+    "postHistoryInstructions": "post_history_instructions",
+}
 
 
 def _human_size(size: int) -> str:
@@ -82,13 +99,23 @@ def _card_to_qml(card) -> dict:
     }
 
 
+def _fingerprint(card: CharacterCard) -> str:
+    """用于判断是否有未保存修改。"""
+    return json.dumps(card.data, sort_keys=True, ensure_ascii=False, default=str)
+
+
 class Bridge(QObject):
     """暴露给 QML 的对象（context property `bridge`）。"""
+
+    dirtyChanged = Signal()
+    cardChanged = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._path: Path | None = None
         self._image: PngImage | None = None
+        self._card: CharacterCard | None = None
+        self._baseline = ""
 
     # ── 状态 ──────────────────────────────────────────────
 
@@ -100,6 +127,22 @@ class Bridge(QObject):
     def current_image(self) -> PngImage | None:
         """P2/P6 复用：当前文件的 PngImage，保存时在此基础上改。"""
         return self._image
+
+    @property
+    def current_card(self) -> CharacterCard | None:
+        return self._card
+
+    @property
+    def is_dirty(self) -> bool:
+        return self._card is not None and _fingerprint(self._card) != self._baseline
+
+    @Property(bool, notify=dirtyChanged)
+    def dirty(self) -> bool:
+        return self.is_dirty
+
+    def _mark_changed(self) -> None:
+        self.dirtyChanged.emit()
+        self.cardChanged.emit()
 
     # ── QML 接口 ──────────────────────────────────────────
 
@@ -141,6 +184,10 @@ class Bridge(QObject):
             chunks.append(entry)
 
         card, card_error = read_card(image)
+        self._card = card
+        self._baseline = _fingerprint(card) if card is not None else ""
+        self.dirtyChanged.emit()
+        self.cardChanged.emit()
 
         return {
             "ok": True,
@@ -180,3 +227,64 @@ class Bridge(QObject):
     def path_from_url(self, url: str) -> str:
         """把 `file:///D:/x.png` 转回 `D:/x.png`。"""
         return QUrl(url).toLocalFile() or url
+
+    # ── 编辑 ──────────────────────────────────────────────
+
+    @Slot(str, str)
+    def set_field(self, key: str, value: str) -> None:
+        """改一个文本字段（`key` 为 QML camelCase 名）。"""
+        if self._card is None:
+            return
+        field = EDITABLE_FIELDS.get(key)
+        if field is None:
+            return
+        text = "" if value is None else str(value)
+        if self._card.data.get(field) == text:
+            return
+        self._card.data[field] = text
+        self._mark_changed()
+
+    @Slot("QVariantList")
+    def set_tags(self, tags) -> None:
+        if self._card is None:
+            return
+        cleaned: list[str] = []
+        for tag in tags or []:
+            text = str(tag).strip()
+            if text and text not in cleaned:
+                cleaned.append(text)
+        if self._card.data.get("tags") == cleaned:
+            return
+        self._card.data["tags"] = cleaned
+        self._mark_changed()
+
+    @Slot("QVariantList")
+    def set_greetings(self, greetings) -> None:
+        if self._card is None:
+            return
+        cleaned = [str(item) for item in (greetings or [])]
+        if self._card.data.get("alternate_greetings") == cleaned:
+            return
+        self._card.data["alternate_greetings"] = cleaned
+        self._mark_changed()
+
+    @Slot(result="QVariantMap")
+    def reset_card(self) -> dict:
+        """放弃修改，从已载入的 PNG 重新读取卡片。"""
+        if self._image is None:
+            return {"ok": False}
+        card, error = read_card(self._image)
+        self._card = card
+        self._baseline = _fingerprint(card) if card is not None else ""
+        self.dirtyChanged.emit()
+        self.cardChanged.emit()
+        if card is None:
+            return {"ok": False, "error": error or ""}
+        return {"ok": True, "card": _card_to_qml(card)}
+
+    @Slot(result="QVariantMap")
+    def card_snapshot(self) -> dict:
+        """当前（可能已修改）卡片的最新字典，保存后刷新界面用。"""
+        if self._card is None:
+            return {"ok": False}
+        return {"ok": True, "card": _card_to_qml(self._card)}

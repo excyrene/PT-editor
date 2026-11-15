@@ -1,4 +1,4 @@
-import QtQuick
+﻿import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 
@@ -8,6 +8,13 @@ Item {
     property var card: null
 
     Theme { id: theme }
+
+    function field(key) {
+        if (!tab.card)
+            return ""
+        var value = tab.card[key]
+        return value === undefined || value === null ? "" : value
+    }
 
     function metaText() {
         if (!tab.card)
@@ -23,6 +30,13 @@ Item {
         return parts.join(" · ")
     }
 
+    function applyField(key, text) {
+        if (!tab.card)
+            return
+        tab.card[key] = text
+        bridge.set_field(key, text)
+    }
+
     Flickable {
         id: flick
 
@@ -33,7 +47,7 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: AppScrollBar {}
 
         ColumnLayout {
             id: column
@@ -67,13 +81,13 @@ Item {
                     }
                 }
 
-                Text {
+                CardField {
                     Layout.fillWidth: true
-                    text: tab.card ? tab.card.name : ""
-                    color: theme.text
-                    font.pixelSize: 20
-                    font.bold: true
-                    elide: Text.ElideRight
+                    label: qsTr("名字")
+                    fieldKey: "name"
+                    value: tab.field("name")
+                    singleLine: true
+                    onEdited: function (key, text) { tab.applyField(key, text) }
                 }
             }
 
@@ -86,30 +100,32 @@ Item {
                 elide: Text.ElideRight
             }
 
-            Flow {
+            Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: implicitHeight
+                Layout.preferredHeight: 1
+                color: theme.border
+            }
+
+            // ── 标签 ──────────────────────────────────────
+            ColumnLayout {
+                Layout.fillWidth: true
                 spacing: 6
-                visible: !!tab.card && tab.card.tags.length > 0
 
-                Repeater {
-                    model: tab.card ? tab.card.tags : []
+                Text {
+                    text: qsTr("标签")
+                    color: theme.textDim
+                    font.pixelSize: 10
+                    font.letterSpacing: 1
+                }
 
-                    Rectangle {
-                        width: tagLabel.implicitWidth + 16
-                        height: 21
-                        radius: 10
-                        color: theme.bgHover
-                        border.width: 1
-                        border.color: theme.borderStrong
-
-                        Text {
-                            id: tagLabel
-                            anchors.centerIn: parent
-                            text: modelData
-                            color: theme.textMuted
-                            font.pixelSize: 10
-                        }
+                TagEditor {
+                    Layout.fillWidth: true
+                    tags: tab.card ? tab.card.tags : []
+                    onChanged: function (tags) {
+                        if (!tab.card)
+                            return
+                        tab.card.tags = tags
+                        bridge.set_tags(tags)
                     }
                 }
             }
@@ -121,58 +137,58 @@ Item {
             }
 
             // ── 文本字段 ──────────────────────────────────
-            CardField { Layout.fillWidth: true; label: qsTr("描述"); value: tab.card ? tab.card.description : "" }
-            CardField { Layout.fillWidth: true; label: qsTr("性格"); value: tab.card ? tab.card.personality : "" }
-            CardField { Layout.fillWidth: true; label: qsTr("场景"); value: tab.card ? tab.card.scenario : "" }
-            CardField { Layout.fillWidth: true; label: qsTr("开场白"); value: tab.card ? tab.card.firstMes : "" }
-            CardField { Layout.fillWidth: true; label: qsTr("示例对话"); value: tab.card ? tab.card.mesExample : "" }
-            CardField { Layout.fillWidth: true; label: qsTr("系统提示"); value: tab.card ? tab.card.systemPrompt : "" }
-            CardField { Layout.fillWidth: true; label: qsTr("历史后指令"); value: tab.card ? tab.card.postHistoryInstructions : "" }
-            CardField { Layout.fillWidth: true; label: qsTr("作者备注"); value: tab.card ? tab.card.creatorNotes : "" }
+            Repeater {
+                model: [
+                    { key: "description", label: qsTr("描述") },
+                    { key: "personality", label: qsTr("性格") },
+                    { key: "scenario", label: qsTr("场景") },
+                    { key: "firstMes", label: qsTr("开场白") },
+                    { key: "mesExample", label: qsTr("示例对话") },
+                    { key: "systemPrompt", label: qsTr("系统提示") },
+                    { key: "postHistoryInstructions", label: qsTr("历史后指令") },
+                    { key: "creatorNotes", label: qsTr("作者备注") }
+                ]
+
+                CardField {
+                    Layout.fillWidth: true
+                    label: modelData.label
+                    fieldKey: modelData.key
+                    value: tab.field(modelData.key)
+                    onEdited: function (key, text) { tab.applyField(key, text) }
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: theme.border
+            }
 
             // ── 备用开场白 ────────────────────────────────
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 6
-                visible: !!tab.card && tab.card.alternateGreetings.length > 0
+                spacing: 8
 
                 Text {
-                    text: qsTr("备用开场白 · ") + (tab.card ? tab.card.alternateGreetings.length : 0)
+                    text: qsTr("备用开场白")
                     color: theme.textDim
                     font.pixelSize: 10
                     font.letterSpacing: 1
                 }
 
-                Repeater {
-                    model: tab.card ? tab.card.alternateGreetings : []
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: greeting.implicitHeight + 18
-                        radius: 7
-                        color: theme.bgSunken
-                        border.width: 1
-                        border.color: theme.border
-
-                        Text {
-                            id: greeting
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            text: (index + 1) + "  " + modelData
-                            color: theme.textMuted
-                            font.pixelSize: 11
-                            lineHeight: 1.35
-                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                            textFormat: Text.PlainText
-                        }
+                GreetingEditor {
+                    Layout.fillWidth: true
+                    greetings: tab.card ? tab.card.alternateGreetings : []
+                    onChanged: function (greetings) {
+                        if (!tab.card)
+                            return
+                        tab.card.alternateGreetings = greetings
+                        bridge.set_greetings(greetings)
                     }
                 }
             }
 
-            // ── 附加信息 ──────────────────────────────────
+            // ── 附加信息（只读） ──────────────────────────
             Text {
                 Layout.fillWidth: true
                 visible: text.length > 0
@@ -191,7 +207,7 @@ Item {
         anchors.centerIn: parent
         width: Math.min(parent.width - 80, 460)
         spacing: 8
-        visible: tab.card === null || tab.card === undefined
+        visible: !tab.card
 
         Text {
             Layout.alignment: Qt.AlignHCenter

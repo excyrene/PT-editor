@@ -9,9 +9,10 @@ Rectangle {
 
     signal clicked()
 
-    implicitWidth: 104
+    implicitWidth: Math.max(88, labelText.implicitWidth + 28)
     implicitHeight: 32
     radius: 8
+    opacity: enabled ? 1 : 0.45
     color: primary
            ? (hovered ? "#33f0b429" : "#22f0b429")
            : (hovered ? "#1c2130" : "transparent")
@@ -21,6 +22,7 @@ Rectangle {
     Theme { id: theme }
 
     Text {
+        id: labelText
         anchors.centerIn: parent
         text: button.label
         color: button.primary ? theme.accent : theme.text
@@ -31,6 +33,7 @@ Rectangle {
     MouseArea {
         anchors.fill: parent
         hoverEnabled: true
+        enabled: button.enabled
         cursorShape: Qt.PointingHandCursor
         onEntered: button.hovered = true
         onExited: button.hovered = false

@@ -87,7 +87,7 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 | P1 | PNG 块编解码（解析/重建/CRC32/三种文本块）+ 单元测试 | ✅ 完成 |
 | P2 | 角色卡 v1/v2/v3 解析与归一化 + 单元测试 | ✅ 完成 |
 | P3 | Python ↔ QML 桥接、文件选择、图片预览、状态栏 | ✅ 完成 |
-| P4 | 角色卡编辑器（基本信息/设定/对话/扩展、标签、多开场白） | ⬜ |
+| P4 | 角色卡编辑器（基本信息/设定/对话/扩展、标签、多开场白） | ✅ 完成 |
 | P5 | 原始 JSON 视图、块级详情 | ⬜ |
 | P6 | 保存副本 / 覆盖自动备份 / JSON 导入导出 / 快捷键 | ⬜ |
 | P7 | 文档、CHANGELOG、tag `v0.1.0`、PyInstaller 打包 | ⬜ |
@@ -268,6 +268,41 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 **下一步（P4）**
 
 字段编辑器：文本框改为 `TextArea` + 脏标记，标签增删、备用开场白增删排序，保存时走 `apply_to_png`。
+
+### 2026-11-15 · P4 角色卡编辑
+
+**做了什么**
+
+- `bridge.py` 增加编辑接口：
+  - `set_field(key, value)`：只接受白名单字段（`EDITABLE_FIELDS`），QML camelCase → 卡片字段名。
+  - `set_tags(list)` / `set_greetings(list)`：去空、去重后整体替换。
+  - `reset_card()`：从已载入的 PNG 重新读取，丢弃修改。
+  - `card_snapshot()`：保存后刷新界面用。
+  - `dirty` 属性（`Property(bool, notify=dirtyChanged)`）：用 `json.dumps(data, sort_keys=True)` 与基线比对，改回原值会自动变干净。
+- `CardField.qml`：单行/多行自适应文本框，`TextArea.implicitHeight` 驱动高度，聚焦时描边高亮。
+- `TagEditor.qml`：chip + `×` 删除，回车添加，自动去重。
+- `GreetingEditor.qml`：逐条编辑、上移/下移/删除/新增，顺序变化立即回写。
+- `CardTab.qml` 全部改为可编辑；顶部出现“● 未保存”与“还原”按钮，窗口标题也带 `●`。
+- `AppScrollBar.qml` 统一滚动条外观。
+
+**踩到的坑**
+
+| 坑 | 现象 | 原因 / 解决 |
+|---|---|---|
+| `TextArea` 没有 `lineHeight` | QML 加载失败 `Cannot assign to non-existent property` | 行高只有 `Text` 支持；`TextArea` 用字号与换行控制 |
+| 默认控件样式是 Windows 原生风格 | 自定义 `ScrollBar.contentItem` 报 “current style does not support customization” | 启动前设 `QT_QUICK_CONTROLS_STYLE=Basic`，全部控件自绘，跨机器外观一致 |
+| QML 里给绑定的属性赋值 | 输入后父级数据不再更新 | 不在 `CardField` 内部回写 `value`，只发 `edited` 信号；外部变更靠 `onValueChanged` 回灌文本 |
+| 嵌套 `Repeater` 的 `index` 被内层覆盖 | 开场白“上移/下移”操作错位 | 外层委托上存 `property int outerIndex: index` |
+| **又一次**用 PowerShell 回写 QML | 中文变 `�`，文件报废，只能整篇重写 | 已写进纪律：改源码只走编辑工具。这次仍犯，代价是重写 250 行 |
+
+**验证**
+
+- `pytest` 56 passed（新增 `tests/test_bridge.py` 12 个：脏标记、白名单、去重、还原、换文件清脏）。
+- 脚本驱动 `bridge.set_field/tags/greetings` 后截图：标题与顶栏出现“● 未保存”，内容随之更新，滚动条为主题色。
+
+**下一步（P6）**
+
+保存闭环：另存为、覆盖前自动备份、保存后刷新块列表与 SHA-256、快捷键。
 
 
 ---

@@ -12,13 +12,14 @@ Window {
     minimumHeight: Math.min(600, Screen.desktopAvailableHeight - 120)
     visible: true
     title: root.fileData
-           ? root.fileData.name + " — PT Editor"
+           ? (bridge.dirty ? "● " : "") + root.fileData.name + " — PT Editor"
            : qsTr("PT Editor · PNG 元数据查看器")
     color: theme.bg
 
     Theme { id: theme }
 
     property var fileData: null
+    property var cardModel: null
     property int currentTab: 0
     property string statusText: qsTr("就绪 · 拖入或打开 PNG 开始")
     property bool statusIsError: false
@@ -32,6 +33,7 @@ Window {
         var result = bridge.load(path)
         if (result.ok) {
             fileData = result
+            cardModel = result.card ? result.card : null
             currentTab = result.card ? 0 : 1
             statusText = qsTr("已载入 ") + result.name + " · " + result.chunkCount
                          + qsTr(" 个块 · ") + result.textCount + qsTr(" 个文本块")
@@ -42,6 +44,18 @@ Window {
         } else {
             statusIsError = true
             statusText = result.error
+        }
+    }
+
+    function revertCard() {
+        var result = bridge.reset_card()
+        if (result.ok) {
+            cardModel = result.card
+            statusIsError = false
+            statusText = qsTr("已还原为文件中的内容")
+        } else {
+            statusIsError = true
+            statusText = result.error ? qsTr("还原失败：") + result.error : qsTr("还原失败")
         }
     }
 
@@ -114,6 +128,42 @@ Window {
 
                 Item { Layout.fillWidth: true }
 
+                Rectangle {
+                    visible: bridge.dirty
+                    implicitWidth: dirtyLabel.implicitWidth + 18
+                    implicitHeight: 24
+                    radius: 6
+                    color: "#22f0b429"
+                    border.width: 1
+                    border.color: theme.accent
+
+                    RowLayout {
+                        anchors.centerIn: parent
+                        spacing: 5
+
+                        Rectangle {
+                            width: 6
+                            height: 6
+                            radius: 3
+                            color: theme.accent
+                        }
+
+                        Text {
+                            id: dirtyLabel
+                            text: qsTr("未保存")
+                            color: theme.accent
+                            font.pixelSize: 10
+                        }
+                    }
+                }
+
+                AccentButton {
+                    visible: bridge.dirty
+                    label: qsTr("还原")
+                    primary: false
+                    onClicked: root.revertCard()
+                }
+
                 AccentButton {
                     label: qsTr("打开文件")
                     onClicked: fileDialog.open()
@@ -157,7 +207,7 @@ Window {
 
                         Repeater {
                             model: [
-                                { title: qsTr("角色卡"), count: root.fileData && root.fileData.card ? 1 : 0 },
+                                { title: qsTr("角色卡"), count: root.cardModel ? 1 : 0 },
                                 { title: qsTr("块结构"), count: root.fileData ? root.fileData.chunkCount : 0 },
                                 { title: qsTr("文本块"), count: root.fileData ? root.fileData.textCount : 0 }
                             ]
@@ -166,7 +216,7 @@ Window {
                                 Layout.preferredHeight: 30
                                 implicitWidth: labelText.implicitWidth + 28
                                 radius: 7
-                                visible: index !== 0 || !!(root.fileData && root.fileData.card)
+                                visible: index !== 0 || !!root.cardModel
                                 color: root.currentTab === index ? theme.accentSoft : "transparent"
                                 border.width: 1
                                 border.color: root.currentTab === index ? theme.accent : "transparent"
@@ -222,7 +272,7 @@ Window {
                         CardTab {
                             anchors.fill: parent
                             visible: root.currentTab === 0
-                            card: root.fileData ? root.fileData.card : null
+                            card: root.cardModel
                         }
 
                         ChunksTab {

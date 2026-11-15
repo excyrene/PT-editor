@@ -21,6 +21,9 @@ UI_DIR = Path(__file__).resolve().parent / "ui"
 MAIN_QML = UI_DIR / "Main.qml"
 ICON_PATH = Path(__file__).resolve().parent / "resources" / "icon.ico"
 
+# Windows 原生样式不允许自定义控件外观（滚动条等），统一用 Basic 样式自绘
+os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+
 
 def _smoke_requested(argv: list[str]) -> bool:
     """无头自检：加载 QML 后自动退出，用于 CI / 本地验证。"""
