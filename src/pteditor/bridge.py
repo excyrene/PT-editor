@@ -12,9 +12,15 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
+from PySide6.QtGui import QGuiApplication
 
 from pteditor.card import KNOWN_FIELDS, CardError, CharacterCard, normalize, read_card
-from pteditor.pngchunks import PngError, PngImage
+from pteditor.pngchunks import PngError, PngImage, decode_text_chunk
+
+TEXT_CHUNK_TYPES = ("tEXt", "zTXt", "iTXt")
+
+# 块详情里最多展示的文本字符数
+CHUNK_PREVIEW_CHARS = 4000
 
 # 允许界面直接改写的文本字段（QML camelCase → 卡片字段名）
 EDITABLE_FIELDS = {
@@ -184,12 +190,14 @@ class Bridge(QObject):
                 "index": index,
                 "type": chunk.type,
                 "length": chunk.length,
+                "offset": chunk.offset,
+                "crc": f"{chunk.crc:08X}",
                 "crcOk": chunk.crc_valid,
                 "description": chunk.description,
                 "keyword": "",
                 "kind": "",
             }
-            if chunk.type in ("tEXt", "zTXt", "iTXt"):
+            if chunk.type in TEXT_CHUNK_TYPES:
                 entry["keyword"] = chunk.data.split(b"\x00", 1)[0].decode(
                     "latin-1", errors="replace"
                 )
@@ -301,6 +309,76 @@ class Bridge(QObject):
         if self._card is None:
             return {"ok": False}
         return {"ok": True, "card": _card_to_qml(self._card)}
+
+    # ── 详情 / 原始 JSON ──────────────────────────────────
+
+    @Slot(int, result="QVariantMap")
+    def chunk_detail(self, index: int) -> dict:
+        """单个块的详细信息；`index` 为 load() 返回的块序号。"""
+        if self._image is None:
+            return {"ok": False, "error": "还没有打开文件"}
+        chunks = self._image.chunks
+        if not 0 <= index < len(chunks):
+            return {"ok": False, "error": "块序号越界"}
+
+        chunk = chunks[index]
+        detail = {
+            "ok": True,
+            "index": index,
+            "type": chunk.type,
+            "length": chunk.length,
+            "offset": chunk.offset,
+            "crc": f"{chunk.crc:08X}",
+            "crcOk": chunk.crc_valid,
+            "description": chunk.description,
+            "keyword": "",
+            "kind": "",
+            "preview": "",
+            "previewLabel": "",
+            "note": "",
+            "textError": "",
+        }
+
+        if chunk.type in TEXT_CHUNK_TYPES:
+            text = decode_text_chunk(chunk)
+            detail["keyword"] = text.keyword
+            detail["kind"] = text.kind
+            detail["textError"] = text.error or ""
+            detail["previewLabel"] = "文本内容"
+            if text.keyword in ("chara", "ccv3"):
+                detail["note"] = "角色卡数据（base64 JSON），可在“角色卡”页签查看与编辑"
+                detail["preview"] = ""
+            elif text.error:
+                detail["preview"] = ""
+            else:
+                body = text.text
+                if len(body) > CHUNK_PREVIEW_CHARS:
+                    body = body[:CHUNK_PREVIEW_CHARS] + f"\n…（共 {len(text.text)} 字符）"
+                detail["preview"] = body
+        else:
+            detail["previewLabel"] = "前 64 字节（十六进制）"
+            detail["preview"] = (
+                chunk.data[:64].hex(" ").upper() if chunk.data else "（无数据）"
+            )
+        return detail
+
+    @Slot(str, result="QVariantMap")
+    def card_json(self, view: str = "v3") -> dict:
+        """当前卡片的原始 JSON 文本（`v2` / `v3`）。"""
+        if self._card is None:
+            return {"ok": False, "error": "这个 PNG 没有角色卡"}
+        payload = self._card.to_v2_dict() if view == "v2" else self._card.to_v3_dict()
+        return {
+            "ok": True,
+            "view": view,
+            "text": json.dumps(payload, ensure_ascii=False, indent=2),
+        }
+
+    @Slot(str)
+    def copy_to_clipboard(self, text: str) -> None:
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(text or "")
 
     # ── 保存 ──────────────────────────────────────────────
 

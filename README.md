@@ -18,11 +18,12 @@ PNG 元数据查看器需要读本地文件、写回文件、批量扫描目录�
 - 保存：另存为、覆盖（自动在同目录留时间戳备份），只改文本块、像素零重编码
 - 角色卡 JSON 导入 / 导出
 - 快捷键：`Ctrl+S` 保存、`Ctrl+Shift+S` 另存为
+- 块级详情（偏移、CRC、十六进制预览）与只读原始 JSON（V2 / V3，可复制）
 
 ## 计划中的能力
 
-- 原始 JSON 视图与块级详情
-- 拖放 / 最近文件 / 命令行参数完善
+- 最近打开的文件、命令行参数完善
+- 0.2：批量处理、WebP/JPEG 内嵌卡片评估
 
 ## 环境要求
 
@@ -59,10 +60,10 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pteditor --screenshot out.png
 ```
 
-带文件启动（调试用；`--tab` 0=角色卡 1=块结构 2=文本块）：
+带文件启动（调试用；`--tab` 0=角色卡 1=块结构 2=文本块 3=原始 JSON）：
 
 ```powershell
-.\.venv\Scripts\python.exe -m pteditor --open "角色卡.png" --tab 2
+.\.venv\Scripts\python.exe -m pteditor --open "角色卡.png" --tab 3
 ```
 
 测试：

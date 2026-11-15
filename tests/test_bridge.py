@@ -263,3 +263,60 @@ def test_import_json_without_card_is_rejected(bridge, tmp_path):
     assert result["ok"] is False
     assert "角色卡" in result["error"]
 
+
+# ── 块详情 / 原始 JSON ──────────────────────────────────
+
+
+def all_details(bridge):
+    return [bridge.chunk_detail(i) for i in range(len(bridge.current_image.chunks))]
+
+
+def test_chunk_detail_for_text_chunk(bridge):
+    detail = next(d for d in all_details(bridge) if d["type"] == "tEXt")
+    assert detail["ok"]
+    assert detail["keyword"] == "chara"
+    assert detail["note"]
+    assert detail["preview"] == ""  # 卡片块不展示 base64
+    assert detail["offset"] >= 8
+    assert detail["crcOk"]
+
+
+def test_chunk_detail_for_binary_chunk_has_hex(bridge):
+    detail = next(d for d in all_details(bridge) if d["type"] == "IHDR")
+    assert detail["length"] == 13
+    assert detail["preview"].startswith("00 00 00 02 00 00 00 02")
+    assert detail["crcOk"]
+
+
+def test_chunk_detail_out_of_range(bridge):
+    assert bridge.chunk_detail(999)["ok"] is False
+    assert bridge.chunk_detail(-1)["ok"] is False
+
+
+def test_card_json_v3_and_v2(bridge):
+    import json
+
+    v3 = bridge.card_json("v3")
+    v2 = bridge.card_json("v2")
+
+    assert json.loads(v3["text"])["spec"] == "chara_card_v3"
+    assert json.loads(v2["text"])["spec"] == "chara_card_v2"
+    assert json.loads(v3["text"])["data"]["name"] == "龙女"
+
+
+def test_card_json_reflects_edits(bridge):
+    import json
+
+    bridge.set_field("name", "改过之后")
+    assert json.loads(bridge.card_json("v3")["text"])["data"]["name"] == "改过之后"
+
+
+def test_card_json_without_card(bridge, tmp_path):
+    image = PngImage.from_bytes(make_png())
+    plain = tmp_path / "plain.png"
+    plain.write_bytes(image.to_bytes())
+    bridge.load(str(plain))
+
+    assert bridge.card_json("v3")["ok"] is False
+
+

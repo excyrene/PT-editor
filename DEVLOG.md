@@ -88,7 +88,7 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 | P2 | 角色卡 v1/v2/v3 解析与归一化 + 单元测试 | ✅ 完成 |
 | P3 | Python ↔ QML 桥接、文件选择、图片预览、状态栏 | ✅ 完成 |
 | P4 | 角色卡编辑器（基本信息/设定/对话/扩展、标签、多开场白） | ✅ 完成 |
-| P5 | 原始 JSON 视图、块级详情 | ⬜ |
+| P5 | 原始 JSON 视图、块级详情 | ✅ 完成 |
 | P6 | 保存副本 / 覆盖自动备份 / JSON 导入导出 / 快捷键 | ✅ 完成 |
 | P7 | 文档、CHANGELOG、tag `v0.1.0`、PyInstaller 打包 | ⬜ |
 
@@ -340,6 +340,30 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 **下一步（P5）**
 
 原始 JSON 视图：只读全文 + 复制、按块查看文本块详情，便于排查第三方工具写坏的卡。
+
+### 2026-11-15 · P5 原始 JSON 与块详情
+
+**做了什么**
+
+- `bridge.chunk_detail(index)`：类型、长度、**偏移**、CRC、说明；文本块给出关键字/编码/内容预览（卡片块只给提示，不铺 base64），二进制块给前 64 字节十六进制。
+- `bridge.card_json(view)`：当前卡片按 `v2` / `v3` 渲染成缩进 JSON，供只读查看。
+- `bridge.copy_to_clipboard(text)`：走 `QGuiApplication.clipboard()`。
+- `ChunksTab`：行可点选并高亮，底部展开详情面板（再点一次或 `×` 收起）。
+- 新页签 `JsonTab`：`V2 · chara` / `V3 · ccv3` 切换、字符数、复制按钮；进入页签或卡片改动时重新生成。
+
+**为无人值守验证加的钩子**
+
+- `ChunksTab` 加了 `objectName: "chunksTab"`，测试脚本可以 `win.findChild(object, "chunksTab")` 后 `QMetaObject.invokeMethod(..., Q_ARG("QVariant", 5))` 直接选中第 5 个块。
+- 注意 QML 函数参数是 `QVariant`，用 `Q_ARG(int, ...)` 会静默返回 `False`。
+
+**验证**
+
+- `pytest` 70 passed（新增 6 个：文本块/二进制块详情、越界、JSON 两种视图、编辑后 JSON 同步）。
+- 截图：`--tab 3` 显示 V3 JSON（595 字符）；选中 `tEXt` 显示“偏移 33 · CRC C210620B · 角色卡数据”；选中 `IDAT` 显示十六进制前 64 字节。
+
+**下一步（P7）**
+
+文档收尾、CHANGELOG、`v0.1.0` tag、PyInstaller 打包与首次运行验证。
 
 
 ---

@@ -316,14 +316,16 @@ Window {
                             model: [
                                 { title: qsTr("角色卡"), count: root.cardModel ? 1 : 0 },
                                 { title: qsTr("块结构"), count: root.fileData ? root.fileData.chunkCount : 0 },
-                                { title: qsTr("文本块"), count: root.fileData ? root.fileData.textCount : 0 }
+                                { title: qsTr("文本块"), count: root.fileData ? root.fileData.textCount : 0 },
+                                { title: qsTr("原始 JSON"), count: 0 }
                             ]
 
                             Rectangle {
                                 Layout.preferredHeight: 30
                                 implicitWidth: labelText.implicitWidth + 28
                                 radius: 7
-                                visible: index !== 0 || !!root.cardModel
+                                visible: index === 0 ? !!root.cardModel
+                                                     : (index === 3 ? !!root.cardModel : true)
                                 color: root.currentTab === index ? theme.accentSoft : "transparent"
                                 border.width: 1
                                 border.color: root.currentTab === index ? theme.accent : "transparent"
@@ -331,7 +333,7 @@ Window {
                                 Text {
                                     id: labelText
                                     anchors.centerIn: parent
-                                    text: modelData.title + (index === 0 ? "" : "  " + modelData.count)
+                                    text: modelData.title + (index === 1 || index === 2 ? "  " + modelData.count : "")
                                     color: root.currentTab === index ? theme.accent : theme.textMuted
                                     font.pixelSize: 11
                                     font.bold: root.currentTab === index
@@ -386,6 +388,7 @@ Window {
 
                         ChunksTab {
                             anchors.fill: parent
+                            objectName: "chunksTab"
                             visible: root.currentTab === 1
                             chunks: root.fileData ? root.fileData.chunks : []
                         }
@@ -394,6 +397,11 @@ Window {
                             anchors.fill: parent
                             visible: root.currentTab === 2
                             texts: root.fileData ? root.fileData.texts : []
+                        }
+
+                        JsonTab {
+                            anchors.fill: parent
+                            visible: root.currentTab === 3
                         }
                     }
                 }
