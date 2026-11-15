@@ -2,7 +2,13 @@
 
 图形化查看与编辑 PNG 内嵌元数据，重点面向 [SillyTavern](https://github.com/SillyTavern/SillyTavern) 角色卡（`chara` / `ccv3`）。
 
-> 状态：**0.1.0 开发中**（P0 骨架完成，功能尚未可用）。进度见 [DEVLOG.md](DEVLOG.md)。
+> 状态：**v0.1.0**（可用的查看 + 编辑 + 保存）。开发过程与取舍见 [DEVLOG.md](DEVLOG.md)，版本变更见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 隐私
+
+- 全程本地处理，不联网、不埋点、不上传任何文件。
+- 仓库不包含任何真实角色卡；`samples/` 已在 `.gitignore` 中。
+- 覆盖保存会在同目录生成带时间戳的备份，误操作可回退。
 
 ## 为什么是桌面应用
 
@@ -119,4 +125,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 
 ## 许可
 
-MIT（计划）
+[MIT](LICENSE) © 2026 PT Editor contributors
+
+随便用：改、分发、商用、塞进自己的工具里都行，保留版权声明即可。
+这个项目没有服务端、没有账号、也没有收费计划；问题与改进欢迎开 issue 或 PR。
