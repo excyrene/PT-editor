@@ -7,6 +7,9 @@ Item {
 
     property var card: null
 
+    signal importJsonRequested()
+    signal exportJsonRequested()
+
     Theme { id: theme }
 
     function field(key) {
@@ -98,6 +101,25 @@ Item {
                 color: theme.textDim
                 font.pixelSize: 11
                 elide: Text.ElideRight
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                AccentButton {
+                    label: qsTr("导入 JSON…")
+                    primary: false
+                    onClicked: tab.importJsonRequested()
+                }
+
+                AccentButton {
+                    label: qsTr("导出 JSON…")
+                    primary: false
+                    onClicked: tab.exportJsonRequested()
+                }
+
+                Item { Layout.fillWidth: true }
             }
 
             Rectangle {

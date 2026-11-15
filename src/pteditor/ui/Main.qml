@@ -59,11 +59,104 @@ Window {
         }
     }
 
+    // 保存 / 另存为返回的结果里带完整的文件信息，直接替换即可刷新块列表
+    function adoptSaved(result, prefix) {
+        if (!result.ok) {
+            statusIsError = true
+            statusText = result.error
+            return
+        }
+        var keepTab = currentTab
+        fileData = result
+        cardModel = result.card ? result.card : null
+        currentTab = keepTab
+        statusIsError = false
+        statusText = prefix + result.name
+        if (result.backupPath)
+            statusText += qsTr(" · 备份 ") + result.backupPath.split(/[\\/]/).pop()
+    }
+
+    function saveCopy(path) {
+        root.adoptSaved(bridge.save_copy(path), qsTr("已另存为 "))
+    }
+
+    function saveOverwrite() {
+        root.adoptSaved(bridge.save_overwrite(), qsTr("已保存 "))
+    }
+
+    function exportJson(path) {
+        var result = bridge.export_json(path)
+        statusIsError = !result.ok
+        statusText = result.ok ? qsTr("已导出 ") + result.name : result.error
+    }
+
+    function importJson(path) {
+        var result = bridge.import_json(path, "replace")
+        if (!result.ok) {
+            statusIsError = true
+            statusText = result.error
+            return
+        }
+        cardModel = result.card
+        currentTab = 0
+        statusIsError = false
+        statusText = qsTr("已导入 JSON · 尚未写入文件（Ctrl+S 保存）")
+    }
+
     FileDialog {
         id: fileDialog
         title: qsTr("选择 PNG 文件")
         nameFilters: [qsTr("PNG 图片 (*.png)"), qsTr("所有文件 (*.*)")]
         onAccepted: root.openPath(bridge.path_from_url(selectedFile.toString()))
+    }
+
+    FileDialog {
+        id: saveDialog
+        title: qsTr("另存为")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "png"
+        nameFilters: [qsTr("PNG 图片 (*.png)")]
+        onAccepted: root.saveCopy(bridge.path_from_url(selectedFile.toString()))
+    }
+
+    FileDialog {
+        id: exportDialog
+        title: qsTr("导出角色卡 JSON")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: [qsTr("JSON 文件 (*.json)")]
+        onAccepted: root.exportJson(bridge.path_from_url(selectedFile.toString()))
+    }
+
+    FileDialog {
+        id: importDialog
+        title: qsTr("导入角色卡 JSON")
+        nameFilters: [qsTr("JSON 文件 (*.json)"), qsTr("所有文件 (*.*)")]
+        onAccepted: root.importJson(bridge.path_from_url(selectedFile.toString()))
+    }
+
+    MessageDialog {
+        id: overwriteDialog
+        title: qsTr("覆盖原文件？")
+        text: qsTr("将写入 ") + (root.fileData ? root.fileData.name : "")
+        informativeText: qsTr("会先在同目录生成备份：\n") + bridge.backup_preview()
+        buttons: MessageDialog.Ok | MessageDialog.Cancel
+        onAccepted: root.saveOverwrite()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+S"
+        onActivated: {
+            if (!root.fileData || !bridge.dirty)
+                return
+            overwriteDialog.open()
+        }
+    }
+
+    Shortcut {
+        sequence: "Ctrl+Shift+S"
+        enabled: root.fileData !== null
+        onActivated: saveDialog.open()
     }
 
     Component.onCompleted: {
@@ -162,6 +255,20 @@ Window {
                     label: qsTr("还原")
                     primary: false
                     onClicked: root.revertCard()
+                }
+
+                AccentButton {
+                    visible: root.fileData !== null
+                    label: qsTr("另存为…")
+                    primary: false
+                    onClicked: saveDialog.open()
+                }
+
+                AccentButton {
+                    visible: root.fileData !== null
+                    label: qsTr("保存")
+                    enabled: bridge.dirty
+                    onClicked: overwriteDialog.open()
                 }
 
                 AccentButton {
@@ -273,6 +380,8 @@ Window {
                             anchors.fill: parent
                             visible: root.currentTab === 0
                             card: root.cardModel
+                            onImportJsonRequested: importDialog.open()
+                            onExportJsonRequested: exportDialog.open()
                         }
 
                         ChunksTab {

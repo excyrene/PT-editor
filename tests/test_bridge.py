@@ -137,3 +137,129 @@ def test_load_non_png_reports_error(bridge, tmp_path):
     result = bridge.load(str(path))
     assert result["ok"] is False
     assert "PNG" in result["error"]
+
+
+# ── 保存 ────────────────────────────────────────────────
+
+
+def test_save_copy_writes_new_file_and_clears_dirty(bridge, card_file, tmp_path):
+    bridge.set_field("description", "改过的描述")
+    target = tmp_path / "out.png"
+
+    result = bridge.save_copy(str(target))
+
+    assert result["ok"], result.get("error")
+    assert target.is_file()
+    assert result["name"] == "out.png"
+    assert bridge.dirty is False
+
+    # 新文件里的卡片确实变了，且像素数据未变
+    from pteditor.card import read_card
+    from pteditor.pngchunks import PngImage
+
+    image = PngImage.from_bytes(target.read_bytes())
+    card, error = read_card(image)
+    assert error is None and card.get("description") == "改过的描述"
+
+    original = PngImage.from_bytes(card_file.read_bytes())
+    assert [c.data for c in original.chunks_of("IDAT")] == [
+        c.data for c in image.chunks_of("IDAT")
+    ]
+
+
+def test_save_copy_adds_png_suffix(bridge, tmp_path):
+    result = bridge.save_copy(str(tmp_path / "no-suffix"))
+    assert result["ok"]
+    assert result["name"].endswith(".png")
+
+
+def test_save_overwrite_makes_backup(bridge, card_file):
+    before = card_file.read_bytes()
+    bridge.set_field("name", "新名字")
+    preview = bridge.backup_preview()
+    assert "备份" in preview
+
+    result = bridge.save_overwrite()
+
+    assert result["ok"], result.get("error")
+    assert bridge.dirty is False
+
+    from pathlib import Path
+
+    backup = Path(result["backupPath"])
+    assert backup.is_file()
+    assert backup.read_bytes() == before  # 备份是原样副本
+    assert card_file.read_bytes() != before  # 原文件已被改写
+
+
+def test_save_overwrite_requires_file(bridge, tmp_path):
+    bridge._path = None
+    assert bridge.save_overwrite()["ok"] is False
+
+
+def test_export_json_writes_v2(bridge, tmp_path):
+    target = tmp_path / "card.json"
+    result = bridge.export_json(str(target))
+
+    assert result["ok"], result.get("error")
+
+    import json
+
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    assert payload["spec"] == "chara_card_v2"
+    assert payload["data"]["name"] == "龙女"
+
+
+def test_import_json_replaces_fields_and_marks_dirty(bridge, tmp_path):
+    import json
+
+    source = tmp_path / "in.json"
+    source.write_text(
+        json.dumps(
+            {
+                "spec": "chara_card_v2",
+                "spec_version": "2.0",
+                "data": {"name": "导入卡", "description": "来自文件", "tags": ["导入"]},
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    result = bridge.import_json(str(source), "replace")
+
+    assert result["ok"], result.get("error")
+    assert result["card"]["name"] == "导入卡"
+    assert result["card"]["tags"] == ["导入"]
+    assert bridge.dirty is True
+
+
+def test_import_json_keeps_old_unknown_fields(bridge, tmp_path):
+    import json
+
+    bridge.current_card.data["custom_field"] = {"keep": True}
+    source = tmp_path / "in.json"
+    source.write_text(
+        json.dumps({"spec": "chara_card_v2", "data": {"name": "只改了名字"}}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    result = bridge.import_json(str(source), "replace")
+
+    assert result["ok"], result.get("error")
+    assert bridge.current_card.data["custom_field"] == {"keep": True}
+
+
+def test_import_json_without_card_is_rejected(bridge, tmp_path):
+    image = PngImage.from_bytes(make_png())
+    plain = tmp_path / "plain.png"
+    plain.write_bytes(image.to_bytes())
+    bridge.load(str(plain))
+
+    source = tmp_path / "in.json"
+    source.write_text("{}", encoding="utf-8")
+    result = bridge.import_json(str(source))
+
+    assert result["ok"] is False
+    assert "角色卡" in result["error"]
+

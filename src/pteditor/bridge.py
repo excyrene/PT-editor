@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
-from pteditor.card import KNOWN_FIELDS, CharacterCard, read_card
+from pteditor.card import KNOWN_FIELDS, CardError, CharacterCard, normalize, read_card
 from pteditor.pngchunks import PngError, PngImage
 
 # 允许界面直接改写的文本字段（QML camelCase → 卡片字段名）
@@ -102,6 +103,18 @@ def _card_to_qml(card) -> dict:
 def _fingerprint(card: CharacterCard) -> str:
     """用于判断是否有未保存修改。"""
     return json.dumps(card.data, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _backup_path(source: Path) -> Path:
+    """覆盖保存前的备份：`名字 (备份 20261115-031500).png`。"""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    candidate = source.with_name(f"{source.stem} (备份 {stamp}){source.suffix}")
+    # 同一秒内多次保存时避免撞名
+    counter = 2
+    while candidate.exists():
+        candidate = source.with_name(f"{source.stem} (备份 {stamp}-{counter}){source.suffix}")
+        counter += 1
+    return candidate
 
 
 class Bridge(QObject):
@@ -287,4 +300,117 @@ class Bridge(QObject):
         """当前（可能已修改）卡片的最新字典，保存后刷新界面用。"""
         if self._card is None:
             return {"ok": False}
+        return {"ok": True, "card": _card_to_qml(self._card)}
+
+    # ── 保存 ──────────────────────────────────────────────
+
+    def _render_png(self) -> bytes:
+        """生成写盘用的字节：在副本上改文本块，不动内存里的原图。"""
+        if self._image is None:
+            raise PngError("还没有打开文件")
+        image = PngImage.from_bytes(self._image.to_bytes())
+        if self._card is not None:
+            self._card.apply_to_png(image)
+        return image.to_bytes()
+
+    @Slot(str, result="QVariantMap")
+    def save_copy(self, path: str) -> dict:
+        """另存为：写到新路径，成功后把该路径作为当前文件。"""
+        if self._image is None:
+            return {"ok": False, "error": "还没有打开文件"}
+        target = Path(path)
+        if target.suffix.lower() != ".png":
+            target = target.with_suffix(".png")
+        try:
+            payload = self._render_png()
+            target.write_bytes(payload)
+        except (OSError, PngError) as exc:
+            return {"ok": False, "error": f"保存失败：{exc}"}
+
+        data = self.load(str(target))
+        if not data.get("ok"):
+            return data
+        data["savedPath"] = str(target)
+        data["backupPath"] = ""
+        return data
+
+    @Slot(result="QVariantMap")
+    def save_overwrite(self) -> dict:
+        """覆盖保存：先在同目录留一份带时间戳的备份。"""
+        if self._image is None or self._path is None:
+            return {"ok": False, "error": "还没有打开文件"}
+
+        backup = _backup_path(self._path)
+        backed_up = False
+        try:
+            shutil.copy2(self._path, backup)
+            backed_up = True
+            self._path.write_bytes(self._render_png())
+        except (OSError, PngError) as exc:
+            hint = f"（备份在 {backup.name}）" if backed_up else ""
+            return {"ok": False, "error": f"保存失败{hint}：{exc}"}
+
+        data = self.load(str(self._path))
+        if not data.get("ok"):
+            return data
+        data["savedPath"] = str(self._path)
+        data["backupPath"] = str(backup)
+        return data
+
+    @Slot(result=str)
+    def backup_preview(self) -> str:
+        """覆盖保存将使用的备份文件名，用于确认对话框。"""
+        if self._path is None:
+            return ""
+        return _backup_path(self._path).name
+
+    @Slot(str, result="QVariantMap")
+    def export_json(self, path: str) -> dict:
+        """导出当前卡片的 V2 JSON（未编码）。"""
+        if self._card is None:
+            return {"ok": False, "error": "没有可导出的角色卡"}
+        target = Path(path)
+        if target.suffix.lower() != ".json":
+            target = target.with_suffix(".json")
+        payload = self._card.to_v2_dict()
+        try:
+            target.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            return {"ok": False, "error": f"导出失败：{exc.strerror or exc}"}
+        return {"ok": True, "path": str(target), "name": target.name}
+
+    @Slot(str, str, result="QVariantMap")
+    def import_json(self, path: str, mode: str = "replace") -> dict:
+        """导入 JSON 覆盖当前卡片字段；`mode` 目前只支持 replace。
+
+        导入只影响卡片数据（内存中），写盘仍需显式保存。
+        """
+        if self._card is None:
+            return {"ok": False, "error": "当前文件没有角色卡，无法导入"}
+        try:
+            raw = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        except OSError as exc:
+            return {"ok": False, "error": f"读取失败：{exc.strerror or exc}"}
+        except json.JSONDecodeError as exc:
+            return {"ok": False, "error": f"JSON 解析失败：{exc}"}
+
+        try:
+            incoming = normalize(raw, keyword=self._card.keyword)
+        except CardError as exc:
+            return {"ok": False, "error": str(exc)}
+
+        if mode == "replace":
+            # 保留旧卡里没有出现过的未知字段，避免导入丢掉扩展
+            merged = dict(incoming.data)
+            for key, value in self._card.data.items():
+                if key not in merged:
+                    merged[key] = value
+            self._card.data = merged
+        else:
+            return {"ok": False, "error": f"未知导入模式：{mode}"}
+
+        self._mark_changed()
         return {"ok": True, "card": _card_to_qml(self._card)}
