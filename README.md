@@ -4,6 +4,8 @@
 
 > 状态：**v0.1.0**（可用的查看 + 编辑 + 保存）。开发过程与取舍见 [DEVLOG.md](DEVLOG.md)，版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
+![PT Editor 界面](docs/screenshot.png)
+
 ## 隐私
 
 - 全程本地处理，不联网、不埋点、不上传任何文件。
@@ -35,6 +37,12 @@ PNG 元数据查看器需要读本地文件、写回文件、批量扫描目录�
 
 - Windows 10/11
 - Python 3.10+（本机为 3.14.3）
+
+## 使用
+
+如果 Releases 里附了打包版，解压后双击 `PT Editor.exe` 即可，不需要装 Python。
+
+从源码跑见下一节；也可以自己打包（见「打包」），产物是免安装的文件夹。
 
 ## 运行
 
@@ -101,8 +109,8 @@ src/pteditor/
     ├── ChunksTab.qml / TextsTab.qml / JsonTab.qml
     └── Theme.qml   # 配色、圆角、字体集中定义
 tests/              # pytest（70 个用例）
-docs/               # 格式说明
-tools/              # run_app.py、build.ps1、make_icon.py
+docs/               # 格式说明与界面截图
+tools/              # run_app.py、build.ps1、make_icon.py、make_screenshot.py、publish.ps1
 samples/            # 本地测试用角色卡（不入库）
 ```
 
