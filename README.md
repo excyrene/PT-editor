@@ -85,20 +85,36 @@ python -m venv .venv
 ```
 src/pteditor/
 ├── app.py          # 启动入口：QGuiApplication + QQmlApplicationEngine
-├── pngchunks.py    # （P1）PNG 块解析/重建、CRC32、三种文本块编解码
-├── card.py         # （P2）角色卡 v1/v2/v3 归一化与写回
-└── ui/
-    ├── Main.qml    # 主窗口
+├── bridge.py       # Python ↔ QML 桥（加载、编辑、保存、导入导出）
+├── pngchunks.py    # PNG 块解析/重建、CRC32、三种文本块编解码
+├── card.py         # 角色卡 v1/v2/v3 归一化与写回
+├── dev/dump.py     # 命令行查看器
+└── ui/             # QML 组件
+    ├── Main.qml    # 主窗口、页签、拖拽
+    ├── CardTab.qml # 角色卡编辑
+    ├── ChunksTab.qml / TextsTab.qml / JsonTab.qml
     └── Theme.qml   # 配色、圆角、字体集中定义
-tests/              # pytest
-docs/               # 格式说明（随阶段补充）
+tests/              # pytest（70 个用例）
+docs/               # 格式说明
+tools/              # run_app.py、build.ps1、make_icon.py
 samples/            # 本地测试用角色卡（不入库）
 ```
+
+## 打包
+
+生成免 Python 环境的目录版：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
+```
+
+产物：`dist\PT Editor\PT Editor.exe`（整个 `dist\PT Editor` 文件夹可整体拷贝走）。
+构建缓存与产物 `build/`、`dist/`、`*.spec` 均不入库。
 
 ## 版本管理
 
 - 每个阶段一个提交，提交信息采用 `feat:` / `fix:` / `docs:` / `chore:` / `test:` 前缀
-- 版本遵循语义化版本；变更记录见 `CHANGELOG.md`（P7 建立）
+- 版本遵循语义化版本；变更记录见 [CHANGELOG.md](CHANGELOG.md)
 - 仓库仅覆盖本项目目录，不含 `samples/` 中的真实角色卡
 
 ## 许可

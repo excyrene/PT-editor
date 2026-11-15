@@ -90,7 +90,7 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 | P4 | 角色卡编辑器（基本信息/设定/对话/扩展、标签、多开场白） | ✅ 完成 |
 | P5 | 原始 JSON 视图、块级详情 | ✅ 完成 |
 | P6 | 保存副本 / 覆盖自动备份 / JSON 导入导出 / 快捷键 | ✅ 完成 |
-| P7 | 文档、CHANGELOG、tag `v0.1.0`、PyInstaller 打包 | ⬜ |
+| P7 | 文档、CHANGELOG、tag `v0.1.0`、PyInstaller 打包 | ✅ 完成 |
 
 ---
 
@@ -365,6 +365,49 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 
 文档收尾、CHANGELOG、`v0.1.0` tag、PyInstaller 打包与首次运行验证。
 
+### 2026-11-15 · P7 文档、打包与 v0.1.0
+
+**做了什么**
+
+- `CHANGELOG.md`：0.1.0 的功能清单、设计说明与已知限制。
+- `README.md`：目录结构更新、打包命令、能力清单。
+- `tools/run_app.py`：PyInstaller 入口。
+- `tools/build.ps1`：onedir 打包脚本（ASCII-only，避免 PowerShell 5.1 读 UTF-8 出错）。
+- `.gitignore` 已覆盖 `build/`、`dist/`、`*.spec`。
+- `git tag v0.1.0`。
+
+**打包参数**
+
+```powershell
+python -m PyInstaller --noconfirm --clean --windowed --onedir \
+  --name "PT Editor" \
+  --icon "src/pteditor/resources/icon.ico" \
+  --add-data "src/pteditor/ui;pteditor/ui" \
+  --add-data "src/pteditor/resources;pteditor/resources" \
+  --paths src tools/run_app.py
+```
+
+- PyInstaller 6.22.3 在 Python 3.14 + PySide6 6.12 上构建通过，`PySide6` 的 hook 已自动带上 Qt QML 模块，不需要 `--collect-all`。
+- 产物 `dist\PT Editor\`，整体约 156 MB（Qt 运行时占大头）。
+- 用 `--onedir` 而不是 `--onefile`：启动不需要解压到临时目录，更快也更好排查。
+
+**验证（针对打包产物本身）**
+
+| 项目 | 结果 |
+|---|---|
+| `PT Editor.exe --smoke-test` | 退出码 0，QML 无警告 |
+| `--screenshot --open samples/sample-card.png --tab 3` | 截图正常，中文、emoji、JSON 视图全部正常 |
+| 窗口出现耗时（3 次） | 1916 / 1948 / 1942 ms |
+
+**踩到的坑**
+
+- `--smoke-test` 会故意等 1200 ms 再退出，所以 `Measure-Command` 得到的 4.1s **不是**启动时间；改用轮询 `MainWindowHandle`/`MainWindowTitle` 测得真实值约 1.9s。
+- `Start-Process -ArgumentList @()` 传空数组会报参数绑定错误，改为传一个无害参数（`--tab=-1`）。
+
+**下一步**
+
+0.1.0 收尾完成。0.2 可考虑：最近文件、批量处理、WebP/JPEG 内嵌卡片、界面草图确认后的配色调整。
+
 
 ---
 
@@ -379,6 +422,6 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 
 ## 5. 已知风险
 
-- Python 3.14 较新，PySide6 6.12 使用 `cp310-abi3` 轮子，兼容性已验证，但打包工具链（PyInstaller）对 3.14 的支持需在 P7 实测。
+- Python 3.14 较新，PySide6 6.12 使用 `cp310-abi3` 轮子；PyInstaller 6.22.3 已实测可打包并运行（`v0.1.0`）。
 - QML 运行期错误不易在无 GUI 环境暴露，故保留 `--smoke-test` 并关注 stderr 的 QML 警告。
 - 角色卡字段存在大量非标准扩展，编辑时需保留未知字段，不能“读进来再写出去就丢字段”。
