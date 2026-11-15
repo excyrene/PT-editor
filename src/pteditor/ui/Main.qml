@@ -2,6 +2,7 @@
 import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import QtQuick.Controls
 
 Window {
     id: root
@@ -25,9 +26,24 @@ Window {
     property bool statusIsError: false
     property bool dragging: false
 
+    // 有未保存修改时，关窗口 / 换文件都要先问一句
+    property bool allowClose: false
+    property string pendingPath: ""
+    property string pendingAction: ""
+
     function openPath(path) {
         if (!path)
             return
+        if (bridge.dirty) {
+            pendingAction = "open"
+            pendingPath = path
+            unsavedDialog.open()
+            return
+        }
+        loadPath(path)
+    }
+
+    function loadPath(path) {
         statusIsError = false
         statusText = qsTr("正在读取…")
         var result = bridge.load(path)
@@ -45,6 +61,41 @@ Window {
             statusIsError = true
             statusText = result.error
         }
+    }
+
+    // 由未保存对话框调用：save 为真则先覆盖保存（带备份）再继续
+    function resolveUnsaved(save) {
+        var action = pendingAction
+        var target = pendingPath
+        pendingAction = ""
+        pendingPath = ""
+        unsavedDialog.close()
+
+        if (save) {
+            var result = bridge.save_overwrite()
+            if (!result.ok) {
+                statusIsError = true
+                statusText = result.error
+                return
+            }
+            root.adoptSaved(result, qsTr("已保存 "))
+        }
+
+        if (action === "open")
+            loadPath(target)
+        else if (action === "quit") {
+            allowClose = true
+            root.close()
+        }
+    }
+
+    onClosing: function (close) {
+        if (allowClose || !bridge.dirty)
+            return
+        close.accepted = false
+        pendingAction = "quit"
+        pendingPath = ""
+        unsavedDialog.open()
     }
 
     function revertCard() {
@@ -142,6 +193,86 @@ Window {
         informativeText: qsTr("会先在同目录生成备份：\n") + bridge.backup_preview()
         buttons: MessageDialog.Ok | MessageDialog.Cancel
         onAccepted: root.saveOverwrite()
+    }
+
+    // 关闭窗口 / 换文件时的未保存确认
+    Dialog {
+        id: unsavedDialog
+
+        width: 470
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        padding: 22
+        anchors.centerIn: parent
+
+        background: Rectangle {
+            color: theme.bgElevated
+            radius: theme.radius
+            border.width: 1
+            border.color: theme.borderStrong
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 10
+
+            Text {
+                text: root.pendingAction === "quit"
+                      ? qsTr("退出前要保存吗？")
+                      : qsTr("打开新文件前要保存吗？")
+                color: theme.text
+                font.pixelSize: 14
+                font.bold: true
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: root.fileData
+                      ? qsTr("「") + root.fileData.name + qsTr("」有未保存的修改，直接继续会丢掉这些改动。")
+                      : qsTr("当前有未保存的修改。")
+                color: theme.textMuted
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: root.pendingAction === "open"
+                text: qsTr("将打开：") + (root.pendingPath
+                      ? root.pendingPath.split(/[\\/]/).pop() : "")
+                color: theme.textDim
+                font.pixelSize: 10
+                elide: Text.ElideMiddle
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                spacing: 8
+
+                Item { Layout.fillWidth: true }
+
+                AccentButton {
+                    label: qsTr("取消")
+                    primary: false
+                    onClicked: {
+                        root.pendingAction = ""
+                        root.pendingPath = ""
+                        unsavedDialog.close()
+                    }
+                }
+
+                AccentButton {
+                    label: qsTr("不保存")
+                    primary: false
+                    onClicked: root.resolveUnsaved(false)
+                }
+
+                AccentButton {
+                    label: qsTr("保存并继续")
+                    onClicked: root.resolveUnsaved(true)
+                }
+            }
+        }
     }
 
     Shortcut {

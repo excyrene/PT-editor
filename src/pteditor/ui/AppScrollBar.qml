@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 
 // 统一滚动条外观；用法：ScrollBar.vertical: AppScrollBar {}
+// 内容超出时保持可见（半透明），鼠标靠近或拖动时变亮——否则用户不知道还能往下滚。
 ScrollBar {
     id: bar
 
@@ -17,7 +18,7 @@ ScrollBar {
         color: bar.pressed
                ? theme.accent
                : (bar.hovered ? theme.borderStrong : theme.border)
-        opacity: bar.active ? 1 : 0
+        opacity: bar.pressed || bar.hovered ? 1.0 : (bar.size < 1.0 ? 0.7 : 0.0)
     }
 
     background: Rectangle {

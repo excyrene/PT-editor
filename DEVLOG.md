@@ -98,6 +98,7 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 | P6 | 保存副本 / 覆盖自动备份 / JSON 导入导出 / 快捷键 | ✅ 完成 |
 | P7 | 文档、CHANGELOG、tag `v0.1.0`、PyInstaller 打包 | ✅ 完成 |
 | P8 | 开源准备：MIT 许可、隐私说明、`.gitattributes`、公开前清理 | ✅ 完成 |
+| P9 | 实测反馈修复：未保存确认、JSON 滚动与检索 | ✅ 完成 |
 
 ---
 
@@ -440,6 +441,48 @@ python -m PyInstaller --noconfirm --clean --windowed --onedir \
 
 - 仓库级 git 身份仍是本地占位邮箱，推公开远端前需替换为真实（或 noreply）地址。
 - 尚无 CI、issue 模板、贡献指南；先让代码公开，再按实际反馈补。
+
+### 2026-11-15 · P9 实测反馈：未保存确认、JSON 滚动与检索
+
+**怎么发现的**
+
+用户上手实测，先确认了两条我怀疑的静默丢数据路径（有改动时点窗口 × / 点「打开文件」换另一张），再提了两条体验问题：原始 JSON 页内容超出却没有滚动条，且不能检索。
+
+这次和之前不同：**先让人点，再动代码**。测试要放在自己写的东西上，别人一上手就会踩到的位置通常刚好是自己测不到的。
+
+**改了什么**
+
+- 未保存确认（`Main.qml`）
+  - `openPath()` 拆成「守门」+ `loadPath()`；有脏标记时记住目标路径，弹确认框。
+  - `Window.onClosing` 拦截关闭，`allowClose` 标记避免自己关自己时又弹一次。
+  - 三个选项：保存并继续（走覆盖保存，照旧留备份）/ 不保存 / 取消。
+- 原始 JSON 页（`JsonTab.qml`）
+  - 检索：输入即扫全文（大小写不敏感，最多 2000 处），`1 / 160` 计数，`‹ ›` 或回车跳转，命中处用选区高亮。
+  - 跳转定位：`contentItem.positionToRectangle()` 拿命中行的矩形再调 `contentY`；拿不到时按字符比例估算兜底。
+  - `Ctrl+F` 聚焦搜索框，`Esc` 清空。
+- 滚动条（`AppScrollBar.qml`）
+  - 原来 `opacity: active ? 1 : 0`，只在拖动/滚动瞬间可见——等于隐藏了“这里还能滚”的提示。
+  - 改成内容超出时（`size < 1`）常驻半透明，hover/拖动变亮。
+
+**踩到的坑**
+
+| 坑 | 现象 | 原因 / 解决 |
+|---|---|---|
+| Qt 6 的 `ScrollView` 不是 `Flickable` | 检索跳转报 `Cannot assign to non-existent property "contentY"` | Qt 6 起 ScrollView 只提供 `contentWidth/contentHeight`；改用显式 `Flickable` + `contentHeight: output.implicitHeight` |
+| 用 Python `setProperty("contentY", 900)` 验证滚动 | 读到 900，误以为支持 | `setProperty` 对不存在的属性会创建动态属性，**读得回来不代表 QML 里有**；应以 QML 报错为准 |
+| `findChildren(object, "jsonSearch")` 找不到 | 返回 0 条 | 只给 `id` 不够，`id` 不是 `objectName`；验证用组件需显式 `objectName` |
+| **又一次**用 PowerShell 回写脚本文件 | 中文变 `�`，脚本直接 `SyntaxError` | 同一坑第三次；改源码/脚本只走编辑工具 |
+
+**验证**
+
+- `pytest` 70 passed；`--smoke-test` 退出码 0。
+- 关窗口：`close()` 被拦下，窗口保持可见，弹「退出前要保存吗？」；选不保存后窗口才关。
+- 换文件：选「保存并继续」后，原文件被写入、同目录出现 `甲 (备份 20261115-160034).png`，备份与原文件逐字节相同，随后载入新文件且脏标记归零。
+- JSON 页：6819 字符的卡，搜索 `emoji` 显示 `1 / 160` 并滚到首个命中；滚动条常驻可见。
+
+**下一步**
+
+等用户自己再测一轮（覆盖保存、V1 升 V2、只读文件、大图），确认没问题再改身份并推送。
 
 
 ---
