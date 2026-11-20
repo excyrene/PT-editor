@@ -30,6 +30,7 @@ Window {
     property bool allowClose: false
     property string pendingPath: ""
     property string pendingAction: ""
+    property var pendingJump: null      // 检索结果要跳转的位置（等文件载入后再执行）
 
     function openPath(path) {
         if (!path)
@@ -41,6 +42,41 @@ Window {
             return
         }
         loadPath(path)
+    }
+
+    // 从文件夹检索窗口点了一条结果
+    function openSearchHit(path, pathParts, offset, matched) {
+        // 就是当前这张卡：不重新读盘，避免丢掉还没保存的修改
+        if (root.fileData && root.fileData.path === path && root.cardModel) {
+            root.pendingJump = { pathParts: pathParts, offset: offset, matched: matched }
+            root.applyJump()
+            searchWindow.raise()
+            return
+        }
+        root.pendingJump = { pathParts: pathParts, offset: offset, matched: matched }
+        root.openPath(path)
+    }
+
+    function applyJump() {
+        var jump = root.pendingJump
+        root.pendingJump = null
+        if (!jump || !root.cardModel)
+            return
+
+        var spot = bridge.locate_in_json(jump.pathParts, jump.offset, jump.matched)
+        if (!spot.ok) {
+            root.currentTab = 3
+            root.statusIsError = true
+            root.statusText = qsTr("已打开文件，但定位不到这个字段：") + spot.error
+            return
+        }
+
+        root.currentTab = 3
+        jsonTab.jumpToRange(spot.view, spot.text, spot.start, spot.length)
+        root.statusIsError = false
+        root.statusText = qsTr("已定位到 ") + spot.field
+        root.raise()
+        root.requestActivate()
     }
 
     function loadPath(path) {
@@ -57,7 +93,10 @@ Window {
                 statusText += qsTr(" · 角色卡 ") + result.card.versionLabel
             if (result.cardError !== "")
                 statusText = qsTr("角色卡解析失败：") + result.cardError
+            if (root.pendingJump)
+                root.applyJump()
         } else {
+            root.pendingJump = null
             statusIsError = true
             statusText = result.error
         }
@@ -67,6 +106,13 @@ Window {
     function resolveUnsaved(save) {
         var action = pendingAction
         var target = pendingPath
+
+        // 没有待处理动作时不该保存——否则会在用户没点任何按钮的情况下写盘
+        if (action === "") {
+            unsavedDialog.close()
+            return
+        }
+
         pendingAction = ""
         pendingPath = ""
         unsavedDialog.close()
@@ -74,6 +120,7 @@ Window {
         if (save) {
             var result = bridge.save_overwrite()
             if (!result.ok) {
+                root.pendingJump = null
                 statusIsError = true
                 statusText = result.error
                 return
@@ -87,6 +134,14 @@ Window {
             allowClose = true
             root.close()
         }
+    }
+
+    // 对话框的「取消」：什么都不做，改动留着
+    function cancelUnsaved() {
+        root.pendingAction = ""
+        root.pendingPath = ""
+        root.pendingJump = null
+        unsavedDialog.close()
     }
 
     onClosing: function (close) {
@@ -252,13 +307,10 @@ Window {
                 Item { Layout.fillWidth: true }
 
                 AccentButton {
+                    objectName: "unsavedCancel"
                     label: qsTr("取消")
                     primary: false
-                    onClicked: {
-                        root.pendingAction = ""
-                        root.pendingPath = ""
-                        unsavedDialog.close()
-                    }
+                    onClicked: root.cancelUnsaved()
                 }
 
                 AccentButton {
@@ -403,6 +455,16 @@ Window {
                 }
 
                 AccentButton {
+                    label: qsTr("文件夹检索")
+                    primary: false
+                    onClicked: {
+                        searchWindow.show()
+                        searchWindow.raise()
+                        searchWindow.requestActivate()
+                    }
+                }
+
+                AccentButton {
                     label: qsTr("打开文件")
                     onClicked: fileDialog.open()
                 }
@@ -531,6 +593,8 @@ Window {
                         }
 
                         JsonTab {
+                            id: jsonTab
+
                             anchors.fill: parent
                             visible: root.currentTab === 3
                         }
@@ -584,7 +648,7 @@ Window {
                 }
 
                 Text {
-                    text: "v0.1.0"
+                    text: "v0.2.0"
                     color: theme.textDim
                     font.pixelSize: 11
                     font.family: theme.monoFamily
@@ -607,6 +671,16 @@ Window {
             root.dragging = false
             if (drop.hasUrls && drop.urls.length > 0)
                 root.openPath(bridge.path_from_url(drop.urls[0].toString()))
+        }
+    }
+
+    // ── 文件夹检索（独立窗口，按需创建）──────────────────────
+    SearchWindow {
+        id: searchWindow
+
+        objectName: "searchWindow"
+        onOpenRequested: function (path, pathParts, offset, matched) {
+            root.openSearchHit(path, pathParts, offset, matched)
         }
     }
 }

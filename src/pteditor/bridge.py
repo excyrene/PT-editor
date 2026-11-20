@@ -15,6 +15,7 @@ from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
 from pteditor.card import KNOWN_FIELDS, CardError, CharacterCard, normalize, read_card
+from pteditor.fieldsearch import flatten_strings, format_path
 from pteditor.pngchunks import PngError, PngImage, decode_text_chunk
 
 TEXT_CHUNK_TYPES = ("tEXt", "zTXt", "iTXt")
@@ -109,6 +110,88 @@ def _card_to_qml(card) -> dict:
 def _fingerprint(card: CharacterCard) -> str:
     """用于判断是否有未保存修改。"""
     return json.dumps(card.data, sort_keys=True, ensure_ascii=False, default=str)
+
+
+# ── JSON 定位（检索结果跳转用）────────────────────────────
+
+_MISSING = object()
+
+
+def _clean_path(parts) -> tuple:
+    """QML 传来的路径：字符串是键，数字是列表下标。"""
+    if parts is None:
+        return ()
+    out: list = []
+    for part in parts:
+        if isinstance(part, bool):
+            return ()
+        if isinstance(part, int):
+            out.append(part)
+        elif isinstance(part, str) and part:
+            out.append(part)
+        else:
+            return ()
+    return tuple(out)
+
+
+def _value_at(node, path: tuple):
+    for part in path:
+        if isinstance(node, dict):
+            if not isinstance(part, str) or part not in node:
+                return _MISSING
+            node = node[part]
+        elif isinstance(node, list):
+            if not isinstance(part, int) or not 0 <= part < len(node):
+                return _MISSING
+            node = node[part]
+        else:
+            return _MISSING
+    return node
+
+
+def _occurrence_index(payload: dict, path: tuple, value: str) -> int:
+    """同一字段值在文档里出现多次时，判断当前这个是第几个。"""
+    index = 0
+    for other_path, other_value in flatten_strings(payload):
+        if other_value != value:
+            continue
+        if other_path == path:
+            return index
+        index += 1
+    return -1
+
+
+def _locate_span(
+    text: str,
+    payload: dict,
+    path: tuple,
+    value: str,
+    offset: int,
+    matched: str,
+) -> tuple[int, int] | None:
+    index = _occurrence_index(payload, path, value)
+    if index < 0:
+        return None
+
+    literal = json.dumps(value, ensure_ascii=False)
+    pos = -1
+    for _ in range(index + 1):
+        pos = text.find(literal, pos + 1)
+        if pos < 0:
+            return None
+    content_start = pos + 1  # 跳过开头的引号
+
+    if not matched:
+        return content_start, max(1, len(literal) - 2)
+
+    if offset < 0 or offset + len(matched) > len(value) or value[offset : offset + len(matched)] != matched:
+        offset = value.find(matched)
+        if offset < 0:
+            offset = 0
+
+    head_len = len(json.dumps(value[:offset], ensure_ascii=False)) - 2
+    body_len = len(json.dumps(value[offset : offset + len(matched)], ensure_ascii=False)) - 2
+    return content_start + head_len, max(1, body_len)
 
 
 def _backup_path(source: Path) -> Path:
@@ -374,6 +457,44 @@ class Bridge(QObject):
             "view": view,
             "text": json.dumps(payload, ensure_ascii=False, indent=2),
         }
+
+    @Slot("QVariantList", int, str, result="QVariantMap")
+    def locate_in_json(self, path_parts, offset: int, matched: str) -> dict:
+        """把「字段路径 + 字段内偏移」换算成 JSON 文本里的字符区间。
+
+        点检索结果要精确选中命中的那几个字，不能只是“大概滚过去”。
+        偏移按 json.dumps 的转义规则换算——转义是逐字符独立的，所以
+        `len(json.dumps(前缀))` 就是前缀在文本里的实际长度。
+        """
+        if self._card is None:
+            return {"ok": False, "error": "这个 PNG 没有角色卡"}
+
+        target = _clean_path(path_parts)
+        if not target:
+            return {"ok": False, "error": "字段路径无效"}
+
+        for view in ("v3", "v2"):
+            payload = self._card.to_v3_dict() if view == "v3" else self._card.to_v2_dict()
+            value = _value_at(payload, target)
+            if not isinstance(value, str) or not value:
+                continue
+
+            text = json.dumps(payload, ensure_ascii=False, indent=2)
+            span = _locate_span(text, payload, target, value, offset, matched)
+            if span is None:
+                continue
+
+            start, length = span
+            return {
+                "ok": True,
+                "view": view,
+                "start": start,
+                "length": length,
+                "field": format_path(target),
+                "text": text,
+            }
+
+        return {"ok": False, "error": "在这个视图里找不到该字段"}
 
     @Slot(str)
     def copy_to_clipboard(self, text: str) -> None:

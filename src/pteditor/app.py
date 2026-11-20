@@ -16,6 +16,7 @@ from PySide6.QtQuick import QQuickWindow
 
 from pteditor import __app_name__, __version__
 from pteditor.bridge import Bridge
+from pteditor.searchcontroller import SearchController
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 MAIN_QML = UI_DIR / "Main.qml"
@@ -59,7 +60,9 @@ def main(argv: list[str] | None = None) -> int:
     engine = QQmlApplicationEngine()
     engine.warnings.connect(_print_qml_warnings)
     bridge = Bridge()
+    search = SearchController()
     engine.rootContext().setContextProperty("bridge", bridge)
+    engine.rootContext().setContextProperty("search", search)
     engine.rootContext().setContextProperty(
         "startupPath", _flag_value(argv, "--open") or ""
     )

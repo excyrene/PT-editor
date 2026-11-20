@@ -3,16 +3,34 @@ import QtQuick.Layouts
 import QtQuick.Controls
 
 // 原始 JSON 视图：只读，V2 / V3 两种写回结构可切换，支持检索跳转。
+//
+// 为什么不用一个 TextArea：QQuickTextEdit 处理不了「一个超长文本块」。
+// 角色卡的 description 在 JSON 里是一整行（换行被转义成 \n），几万字被折成
+// 几千个视觉行后，TextEdit 往下一滚就整块不画了（点一下才补画）。
+// 实测：同样高度、换成 5000 行短文本就正常，单行 7 万字必坏。
+// 所以正文改成「分块 + ListView」：每块两千字符左右且尽量在换行处切，
+// 每块的文字都不长，渲染不会出问题，同时也只有可见的块才会被创建。
 Item {
     id: tab
+
+    objectName: "jsonTab"
 
     property string view: "v3"
     property string jsonText: ""
     property string jsonError: ""
 
+    // 正文分块：每项 { text, start }，start 是该块在 jsonText 里的起始字符下标
+    property var chunks: []
+
+    // 当前高亮的块（只有含命中词的那一块渲染成富文本）
+    property int hitChunk: -1
+    property string hitHtml: ""
+
     // 检索状态
     property var matchStarts: []
     property int matchIndex: -1
+
+    readonly property int chunkSize: 2000
 
     Theme { id: theme }
 
@@ -29,12 +47,129 @@ Item {
         }
     }
 
+    // ── 分块 ──────────────────────────────────────────────
+
+    function buildChunks() {
+        var text = tab.jsonText
+        var limit = tab.chunkSize
+        var n = text.length
+        var out = []
+
+        var pendingStart = -1
+        var pendingLen = 0
+
+        function flush(endPos) {
+            if (pendingStart < 0)
+                return
+            var piece = text.substring(pendingStart, endPos)
+            if (piece.length > 0)
+                out.push({ text: piece.replace(/\n$/, ""), start: pendingStart })
+            pendingStart = -1
+            pendingLen = 0
+        }
+
+        var lineStart = 0
+        while (lineStart <= n) {
+            var nl = text.indexOf("\n", lineStart)
+            var lineEnd = nl < 0 ? n : nl
+            var lineLen = lineEnd - lineStart + (nl < 0 ? 0 : 1)
+
+            if (lineLen > limit) {
+                // 单行就超过一块：先冲掉前面的，再按长度硬切（超长卡才会走到这里）
+                flush(lineStart)
+                var line = text.substring(lineStart, lineEnd)
+                for (var s = 0; s < line.length; s += limit)
+                    out.push({ text: line.substr(s, limit), start: lineStart + s })
+            } else {
+                if (pendingStart < 0) {
+                    pendingStart = lineStart
+                    pendingLen = 0
+                }
+                pendingLen += lineLen
+                if (pendingLen >= limit)
+                    flush(nl < 0 ? n : nl + 1)
+            }
+
+            if (nl < 0)
+                break
+            lineStart = nl + 1
+        }
+        flush(n)
+
+        tab.chunks = out
+        tab.hitChunk = -1
+        tab.hitHtml = ""
+    }
+
+    function chunkIndexFor(offset) {
+        var list = tab.chunks
+        if (list.length === 0)
+            return -1
+        var lo = 0
+        var hi = list.length - 1
+        var best = 0
+        while (lo <= hi) {
+            var mid = (lo + hi) >> 1
+            if (list[mid].start <= offset) {
+                best = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return best
+    }
+
+    // ── 高亮 ──────────────────────────────────────────────
+
+    function escapeHtml(text) {
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    }
+
+    // 空格换成 &nbsp;、换行换成 <br/>：富文本会吞掉连续空格，不换就没缩进了
+    function toHtml(text) {
+        return escapeHtml(text).replace(/ /g, "&nbsp;").replace(/\n/g, "<br/>")
+    }
+
+    function clearHighlight() {
+        tab.hitChunk = -1
+        tab.hitHtml = ""
+    }
+
+    function highlight(start, length) {
+        if (tab.chunks.length === 0 || start < 0) {
+            tab.clearHighlight()
+            return
+        }
+        var index = tab.chunkIndexFor(start)
+        if (index < 0) {
+            tab.clearHighlight()
+            return
+        }
+        var chunk = tab.chunks[index]
+        var local = start - chunk.start
+        if (local < 0 || local >= chunk.text.length) {
+            tab.clearHighlight()
+            return
+        }
+        var span = Math.max(1, Math.min(length, chunk.text.length - local))
+
+        tab.hitChunk = index
+        tab.hitHtml = toHtml(chunk.text.substring(0, local))
+                    + '<font color="' + theme.accent + '"><b>'
+                    + toHtml(chunk.text.substring(local, local + span))
+                    + "</b></font>"
+                    + toHtml(chunk.text.substring(local + span))
+    }
+
+    // ── 检索 ──────────────────────────────────────────────
+
     function refreshMatches() {
         var needle = searchField.text
         if (!needle || tab.jsonText.length === 0) {
             tab.matchStarts = []
             tab.matchIndex = -1
-            output.deselect()
+            tab.clearHighlight()
             return
         }
         var hay = tab.jsonText.toLowerCase()
@@ -64,21 +199,41 @@ Item {
         if (tab.matchIndex < 0 || tab.matchIndex >= total)
             return
         var start = tab.matchStarts[tab.matchIndex]
-        var length = searchField.text.length
-        output.select(start, start + length)
+        tab.highlight(start, searchField.text.length)
+        tab.scrollToOffset(start)
+    }
 
-        // 把命中行滚到视口上部附近；拿不到行矩形时按比例估算
-        var target = -1
-        if (output.contentItem && output.contentItem.positionToRectangle) {
-            var rect = output.contentItem.positionToRectangle(start)
-            if (rect && rect.height > 0)
-                target = rect.y - scroller.height * 0.3
-        }
-        if (target < 0 && tab.jsonText.length > 0)
-            target = (start / tab.jsonText.length) * (scroller.contentHeight - scroller.height)
+    // 从文件夹检索跳过来：view 用桥算好的视图，text 是同一份文本（偏移才对得上）
+    function jumpToRange(view, text, start, length) {
+        tab.view = view
+        tab.jsonText = text
+        searchField.text = ""
+        tab.matchStarts = []
+        tab.matchIndex = -1
+        tab.highlight(start, length)
+        Qt.callLater(tab.scrollToOffset, start)
+    }
 
-        var maxY = Math.max(0, scroller.contentHeight - scroller.height)
-        scroller.contentY = Math.max(0, Math.min(maxY, target))
+    function scrollToOffset(pos) {
+        var index = tab.chunkIndexFor(pos)
+        if (index < 0)
+            return
+
+        // 先让目标块顶部对齐视口，再按块内比例往下推一点，让命中行落在上部
+        bodyList.positionViewAtIndex(index, ListView.Beginning)
+
+        var chunk = tab.chunks[index]
+        var local = Math.max(0, pos - chunk.start)
+        var ratio = chunk.text.length > 0 ? local / chunk.text.length : 0
+
+        Qt.callLater(function () {
+            var item = bodyList.itemAtIndex(index)
+            if (!item || item.height <= 0)
+                return
+            var maxY = Math.max(0, bodyList.contentHeight - bodyList.height)
+            var target = bodyList.contentY + ratio * item.height - bodyList.height * 0.25
+            bodyList.contentY = Math.max(0, Math.min(maxY, target))
+        })
     }
 
     onVisibleChanged: {
@@ -86,7 +241,10 @@ Item {
             reload()
     }
     onViewChanged: reload()
-    onJsonTextChanged: refreshMatches()
+    onJsonTextChanged: {
+        tab.buildChunks()
+        tab.refreshMatches()
+    }
 
     Connections {
         target: bridge
@@ -247,38 +405,32 @@ Item {
             Layout.fillHeight: true
             color: "transparent"
 
-            // 用 Flickable 而不是 ScrollView：Qt 6 的 ScrollView 不继承 Flickable，
-            // 没有 contentY，检索跳转时会报 "Cannot assign to non-existent property contentY"。
-            Flickable {
-                id: scroller
+            ListView {
+                id: bodyList
 
-                objectName: "jsonScroller"
+                objectName: "jsonList"
                 anchors.fill: parent
                 anchors.margins: 10
                 clip: true
+                model: tab.chunks
+                spacing: 0
                 boundsBehavior: Flickable.StopAtBounds
-                contentWidth: width
-                contentHeight: Math.max(output.implicitHeight, height)
+                cacheBuffer: 2000
 
                 ScrollBar.vertical: AppScrollBar {}
 
-                TextArea {
-                    id: output
+                delegate: Text {
+                    required property var modelData
+                    required property int index
 
-                    objectName: "jsonOutput"
-                    text: tab.jsonText
-                    width: scroller.width - 12
-                    readOnly: true
+                    width: bodyList.width - 20
+                    x: 10
+                    text: index === tab.hitChunk ? tab.hitHtml : modelData.text
+                    textFormat: index === tab.hitChunk ? Text.StyledText : Text.PlainText
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     color: theme.textMuted
                     font.pixelSize: 11
                     font.family: theme.monoFamily
-                    wrapMode: TextArea.WrapAtWordBoundaryOrAnywhere
-                    padding: 0
-                    background: null
-                    selectByMouse: true
-                    selectionColor: theme.accent
-                    selectedTextColor: "#0e1014"
-                    textFormat: TextArea.PlainText
                 }
             }
 
