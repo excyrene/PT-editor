@@ -4,12 +4,15 @@ import QtQuick.Controls
 
 // 原始 JSON 视图：只读，V2 / V3 两种写回结构可切换，支持检索跳转。
 //
-// 为什么不用一个 TextArea：QQuickTextEdit 处理不了「一个超长文本块」。
+// 为什么不是一个 TextArea：QQuickTextEdit 处理不了「一个超长文本块」。
 // 角色卡的 description 在 JSON 里是一整行（换行被转义成 \n），几万字被折成
 // 几千个视觉行后，TextEdit 往下一滚就整块不画了（点一下才补画）。
 // 实测：同样高度、换成 5000 行短文本就正常，单行 7 万字必坏。
-// 所以正文改成「分块 + ListView」：每块两千字符左右且尽量在换行处切，
-// 每块的文字都不长，渲染不会出问题，同时也只有可见的块才会被创建。
+//
+// 做法：把正文切成 1500 字符左右的小块，每块一个只读 TextEdit，放进 ListView。
+// 每块都很小，所以不会触发上面那个渲染问题；同时选中、命中高亮、按行定位
+// 全部沿用 TextEdit 的原生能力（select / selectedText / positionToRectangle）。
+// 只有单行本身就超过一块时才硬切，超长卡上会看到每 1500 字一处断行。
 Item {
     id: tab
 
@@ -19,18 +22,23 @@ Item {
     property string jsonText: ""
     property string jsonError: ""
 
-    // 正文分块：每项 { text, start }，start 是该块在 jsonText 里的起始字符下标
+    // 正文分块：每项 { text, start }，start 是该块在 jsonText 里的起始字符下标。
+    // 每块两三千字符、且优先切在换行处——单个 TextEdit 的文本块一旦太长，
+    // 往下滚会整片不画（Qt 的已知限制），所以要把长文本拆开喂给小块。
     property var chunks: []
 
-    // 当前高亮的块（只有含命中词的那一块渲染成富文本）
+    // 当前高亮：命中在 jsonText 里的偏移，换算到所属块内
     property int hitChunk: -1
-    property string hitHtml: ""
+    property int hitStart: 0
+    property int hitLength: 0
 
     // 检索状态
     property var matchStarts: []
     property int matchIndex: -1
 
-    readonly property int chunkSize: 2000
+    // 每块控制在 1500 字符：即使窗口很窄、折行变多，单块高度也不会超过一屏，
+    // 这样「块顶对齐视口」就等于「命中行一定在屏幕里」
+    readonly property int chunkSize: 1500
 
     Theme { id: theme }
 
@@ -98,7 +106,8 @@ Item {
 
         tab.chunks = out
         tab.hitChunk = -1
-        tab.hitHtml = ""
+        tab.hitStart = 0
+        tab.hitLength = 0
     }
 
     function chunkIndexFor(offset) {
@@ -122,18 +131,10 @@ Item {
 
     // ── 高亮 ──────────────────────────────────────────────
 
-    function escapeHtml(text) {
-        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    }
-
-    // 空格换成 &nbsp;、换行换成 <br/>：富文本会吞掉连续空格，不换就没缩进了
-    function toHtml(text) {
-        return escapeHtml(text).replace(/ /g, "&nbsp;").replace(/\n/g, "<br/>")
-    }
-
     function clearHighlight() {
         tab.hitChunk = -1
-        tab.hitHtml = ""
+        tab.hitStart = 0
+        tab.hitLength = 0
     }
 
     function highlight(start, length) {
@@ -153,13 +154,9 @@ Item {
             return
         }
         var span = Math.max(1, Math.min(length, chunk.text.length - local))
-
-        tab.hitChunk = index
-        tab.hitHtml = toHtml(chunk.text.substring(0, local))
-                    + '<font color="' + theme.accent + '"><b>'
-                    + toHtml(chunk.text.substring(local, local + span))
-                    + "</b></font>"
-                    + toHtml(chunk.text.substring(local + span))
+        tab.hitStart = local
+        tab.hitLength = span
+        tab.hitChunk = index       // 放最后：委托在绑定变化时读另外两个值
     }
 
     // ── 检索 ──────────────────────────────────────────────
@@ -219,21 +216,9 @@ Item {
         if (index < 0)
             return
 
-        // 先让目标块顶部对齐视口，再按块内比例往下推一点，让命中行落在上部
+        // 每块都不到一屏高，所以把块顶对齐视口就足以让命中行出现在屏幕里，
+        // 不需要（也不依赖）itemAtIndex 去二次微调。
         bodyList.positionViewAtIndex(index, ListView.Beginning)
-
-        var chunk = tab.chunks[index]
-        var local = Math.max(0, pos - chunk.start)
-        var ratio = chunk.text.length > 0 ? local / chunk.text.length : 0
-
-        Qt.callLater(function () {
-            var item = bodyList.itemAtIndex(index)
-            if (!item || item.height <= 0)
-                return
-            var maxY = Math.max(0, bodyList.contentHeight - bodyList.height)
-            var target = bodyList.contentY + ratio * item.height - bodyList.height * 0.25
-            bodyList.contentY = Math.max(0, Math.min(maxY, target))
-        })
     }
 
     onVisibleChanged: {
@@ -419,18 +404,54 @@ Item {
 
                 ScrollBar.vertical: AppScrollBar {}
 
-                delegate: Text {
+                delegate: TextEdit {
+                    id: chunkText
+
                     required property var modelData
                     required property int index
 
+                    readonly property bool isHit: index === tab.hitChunk
+
                     width: bodyList.width - 20
                     x: 10
-                    text: index === tab.hitChunk ? tab.hitHtml : modelData.text
-                    textFormat: index === tab.hitChunk ? Text.StyledText : Text.PlainText
-                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    text: modelData.text
+                    textFormat: TextEdit.PlainText
+                    readOnly: true
+                    selectByMouse: true
+                    persistentSelection: true
+                    wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
                     color: theme.textMuted
                     font.pixelSize: 11
                     font.family: theme.monoFamily
+                    selectionColor: theme.accent
+                    selectedTextColor: "#0e1014"
+                    leftPadding: 0
+                    rightPadding: 0
+                    topPadding: 0
+                    bottomPadding: 0
+
+                    onIsHitChanged: {
+                        if (isHit)
+                            select(tab.hitStart, tab.hitStart + tab.hitLength)
+                        else
+                            deselect()
+                    }
+
+                    Component.onCompleted: {
+                        if (isHit)
+                            select(tab.hitStart, tab.hitStart + tab.hitLength)
+                    }
+
+                    // TextEdit 会自己处理滚轮，显式接管，保证滚动行为统一
+                    WheelHandler {
+                        onWheel: function (event) {
+                            var dy = event.pixelDelta.y !== 0
+                                     ? event.pixelDelta.y
+                                     : event.angleDelta.y * 0.7
+                            var maxY = Math.max(0, bodyList.contentHeight - bodyList.height)
+                            bodyList.contentY = Math.max(0, Math.min(maxY, bodyList.contentY - dy))
+                        }
+                    }
                 }
             }
 
