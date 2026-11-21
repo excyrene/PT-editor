@@ -19,6 +19,7 @@ from pteditor.fieldsearch import (
     search_folder,
 )
 from pteditor.pngchunks import PngImage
+from pteditor.searchcontroller import _payload
 from tests.test_pngchunks import make_png
 
 CARD = {
@@ -109,6 +110,19 @@ def test_search_file_finds_all_occurrences(folder):
     assert "data.tags[1]" in fields
     assert "data.character_book.entries[0].content" in fields
     assert result.hit_count == 3
+    assert result.match_count == 3
+    assert result.truncated is False
+
+
+def test_match_count_survives_hit_limit(folder):
+    """明细可以截断，但排名用的真实总数不能截断。"""
+    import re
+
+    result = search_file(folder / "a.png", re.compile("高跟鞋"), limit=2)
+    assert len(result.hits) == 2
+    assert result.hit_count == 2
+    assert result.match_count == 3
+    assert result.truncated is True
 
 
 def test_search_is_case_insensitive_by_default(folder):
@@ -219,6 +233,64 @@ def test_search_folder_missing_directory(tmp_path):
     report = search_folder(tmp_path / "不存在", "高跟鞋")
     assert report.files == 0
     assert report.hits == 0
+
+
+# ── 结果分组与排名 ──────────────────────────────────────
+
+
+def test_payload_groups_sorted_by_hit_count(tmp_path):
+    many = dict(CARD)
+    many["data"] = dict(CARD["data"])
+    many["data"]["description"] = "高跟鞋高跟鞋高跟鞋"      # 3 处
+    many["data"]["tags"] = []
+    many["data"]["character_book"] = {}
+
+    few = dict(CARD)
+    few["data"] = dict(CARD["data"])
+    few["data"]["description"] = "只有一处高跟鞋"
+    few["data"]["tags"] = []
+    few["data"]["character_book"] = {}
+
+    write_card(tmp_path / "many.png", many)
+    write_card(tmp_path / "few.png", few)
+
+    report = search_folder(tmp_path, "高跟鞋")
+    payload = _payload(report, False)
+
+    counts = [group["count"] for group in payload["groups"]]
+    assert counts == sorted(counts, reverse=True)
+    assert payload["groups"][0]["name"] == "many.png"
+    assert payload["groups"][0]["count"] == 3
+    assert payload["groups"][0]["shown"] == 3
+    assert payload["hits"] == 4
+
+
+def test_payload_marks_partial_groups(tmp_path):
+    card = dict(CARD)
+    card["data"] = dict(CARD["data"])
+    card["data"]["description"] = "高跟鞋" * 6
+    card["data"]["tags"] = []
+    card["data"]["character_book"] = {}
+    write_card(tmp_path / "a.png", card)
+
+    report = search_folder(tmp_path, "高跟鞋", limit=2)
+    payload = _payload(report, False)
+    group = payload["groups"][0]
+
+    assert group["count"] == 6
+    assert group["shown"] == 2
+    assert group["partial"] is True
+    assert payload["rowsTruncated"] is False
+
+
+def test_payload_group_carries_first_hit(tmp_path):
+    write_card(tmp_path / "a.png")
+    report = search_folder(tmp_path, "高跟鞋")
+    payload = _payload(report, False)
+
+    group = payload["groups"][0]
+    assert group["hits"][0]["pathParts"] == ["data", "description"]
+    assert group["hits"][0]["matched"] == "高跟鞋"
 
 
 # ── 跳转到 JSON 的精确位置 ──────────────────────────────

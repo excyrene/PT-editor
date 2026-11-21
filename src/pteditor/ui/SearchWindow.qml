@@ -13,6 +13,9 @@ Window {
     property bool recursive: true
     property bool includeBackups: false
     property bool caseSensitive: false
+    property bool sortByHits: true
+
+    onSortByHitsChanged: window.rebuildRows()
 
     // 运行状态
     property int scanned: 0
@@ -64,11 +67,7 @@ Window {
         window.hasResult = true
         window.scanned = data.files
         window.totalFiles = data.files
-        rowsModel.clear()
-
-        var rows = data.rows
-        for (var i = 0; i < rows.length; i++)
-            rowsModel.append(rows[i])
+        window.rebuildRows()
 
         var parts = []
         if (data.reused)
@@ -81,10 +80,85 @@ Window {
             parts.push(qsTr("已取消"))
         parts.push(qsTr("命中 ") + data.hits + qsTr(" 处 · ")
                    + data.matchedFiles + qsTr(" 张卡"))
+        if (data.rowsTruncated)
+            parts.push(qsTr("列表已截断"))
         parts.push(data.elapsed < 0.1 ? qsTr("不到 0.1 秒") : data.elapsed + qsTr(" 秒"))
 
         window.statusText = parts.join(" · ")
         window.statusIsError = false
+    }
+
+    // 点分组标题 → 打开该卡的第一个命中；点明细 → 打开该条命中。
+    // 路径用 JSON 字符串存：ListModel 会把数组角色转成奇怪的对象，解析回来最稳。
+    function activateRow(row) {
+        if (!row)
+            return
+        var raw = row.kind === "group" ? row.firstPathPartsJson : row.pathPartsJson
+        var offset = row.kind === "group" ? row.firstOffset : row.offset
+        var matched = row.kind === "group" ? row.firstMatched : row.matched
+        if (!raw)
+            return
+        var parts = JSON.parse(raw)
+        if (parts && parts.length > 0)
+            window.openRequested(row.path, parts, offset, matched)
+    }
+
+    // 按「命中数」或「文件名」重排；分组标题和明细一起重建
+    function rebuildRows() {
+        rowsModel.clear()
+        var groups = window.summary && window.summary.groups ? window.summary.groups : []
+        var ordered = groups.slice()
+
+        if (window.sortByHits) {
+            ordered.sort(function (a, b) {
+                if (b.count !== a.count)
+                    return b.count - a.count
+                var an = (a.folder + "/" + a.name).toLowerCase()
+                var bn = (b.folder + "/" + b.name).toLowerCase()
+                return an < bn ? -1 : (an > bn ? 1 : 0)
+            })
+        } else {
+            ordered.sort(function (a, b) {
+                var an = (a.folder + "/" + a.name).toLowerCase()
+                var bn = (b.folder + "/" + b.name).toLowerCase()
+                return an < bn ? -1 : (an > bn ? 1 : 0)
+            })
+        }
+
+        for (var i = 0; i < ordered.length; i++) {
+            var group = ordered[i]
+            var firstHit = group.hits.length > 0 ? group.hits[0] : null
+            rowsModel.append({
+                "kind": "group",
+                "path": group.path,
+                "name": group.name,
+                "folder": group.folder,
+                "cardName": group.cardName,
+                "version": group.version,
+                "count": group.count,
+                "shown": group.shown,
+                "partial": group.partial,
+                "firstPathPartsJson": firstHit ? JSON.stringify(firstHit.pathParts) : "",
+                "firstOffset": firstHit ? firstHit.offset : 0,
+                "firstMatched": firstHit ? firstHit.matched : ""
+            })
+            for (var j = 0; j < group.hits.length; j++) {
+                var hit = group.hits[j]
+                rowsModel.append({
+                    "kind": "hit",
+                    "path": group.path,
+                    "name": group.name,
+                    "folder": group.folder,
+                    "cardName": group.cardName,
+                    "version": group.version,
+                    "field": hit.field,
+                    "contextHtml": hit.contextHtml,
+                    "offset": hit.offset,
+                    "pathPartsJson": JSON.stringify(hit.pathParts),
+                    "matched": hit.matched
+                })
+            }
+        }
     }
 
     FolderDialog {
@@ -129,7 +203,11 @@ Window {
         }
     }
 
-    ListModel { id: rowsModel }
+    ListModel {
+        id: rowsModel
+
+        objectName: "searchRows"
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -209,6 +287,16 @@ Window {
                         label: qsTr("含备份副本")
                         checked: window.includeBackups
                         onToggled: window.includeBackups = checked
+                    }
+
+                    Chip {
+                        objectName: "searchSortByHits"
+                        label: qsTr("按命中数排序")
+                        checked: window.sortByHits
+                        onToggled: {
+                            window.sortByHits = checked
+                            window.rebuildRows()
+                        }
                     }
                 }
 
@@ -376,26 +464,34 @@ Window {
 
                 ScrollBar.vertical: AppScrollBar {}
 
-                delegate: Rectangle {
+                delegate: Item {
                     id: row
 
+                    required property var modelData
                     required property int index
-                    required property string path
-                    required property string name
-                    required property string folder
-                    required property string version
-                    required property string cardName
-                    required property string field
-                    required property int offset
-                    required property var pathParts
-                    required property string matched
-                    required property string contextHtml
-                    required property int fileHits
+
+                    readonly property bool isGroup: modelData.kind === "group"
 
                     width: resultList.width
-                    height: 50
-                    radius: 6
-                    color: rowMouse.containsMouse ? theme.bgHover : "transparent"
+                    height: isGroup ? 34 : 50
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 6
+                        color: row.isGroup
+                               ? theme.bgSunken
+                               : (rowMouse.containsMouse ? theme.bgHover : "transparent")
+
+                        Rectangle {
+                            visible: row.isGroup
+                            width: 3
+                            height: parent.height - 12
+                            x: 0
+                            y: 6
+                            radius: 1.5
+                            color: theme.accent
+                        }
+                    }
 
                     MouseArea {
                         id: rowMouse
@@ -403,10 +499,70 @@ Window {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: window.openRequested(row.path, row.pathParts, row.offset, row.matched)
+                        onClicked: window.activateRow(row.modelData)
                     }
 
+                    // ── 分组标题：卡名 · N 处 · 文件名 ──────────
+                    Item {
+                        visible: row.isGroup
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+
+                        Text {
+                            id: groupName
+
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 260)
+                            text: row.modelData.cardName.length > 0
+                                  ? row.modelData.cardName : row.modelData.name
+                            color: theme.text
+                            font.pixelSize: 12
+                            font.bold: true
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            id: groupCount
+
+                            anchors.left: groupName.right
+                            anchors.leftMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: row.modelData.count + qsTr(" 处")
+                            color: theme.accent
+                            font.pixelSize: 11
+                            font.bold: true
+                        }
+
+                        Text {
+                            id: groupPartial
+
+                            anchors.left: groupCount.right
+                            anchors.leftMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: row.modelData.partial
+                                  ? qsTr("（只列出前 ") + row.modelData.shown + qsTr(" 处）") : ""
+                            color: theme.textDim
+                            font.pixelSize: 9
+                        }
+
+                        Text {
+                            anchors.left: groupPartial.right
+                            anchors.leftMargin: 10
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: row.modelData.name
+                            color: theme.textDim
+                            font.pixelSize: 9
+                            elide: Text.ElideMiddle
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
+
+                    // ── 命中明细 ───────────────────────────────
                     Row {
+                        visible: !row.isGroup
                         anchors.fill: parent
                         anchors.leftMargin: 12
                         anchors.rightMargin: 12
@@ -419,7 +575,8 @@ Window {
 
                             Text {
                                 width: parent.width
-                                text: row.cardName.length > 0 ? row.cardName : row.name
+                                text: row.modelData.cardName.length > 0
+                                      ? row.modelData.cardName : row.modelData.name
                                 color: theme.text
                                 font.pixelSize: 12
                                 elide: Text.ElideRight
@@ -427,7 +584,7 @@ Window {
 
                             Text {
                                 width: parent.width
-                                text: row.name
+                                text: row.modelData.name
                                 color: theme.textDim
                                 font.pixelSize: 9
                                 elide: Text.ElideMiddle
@@ -441,7 +598,7 @@ Window {
 
                             Text {
                                 width: parent.width
-                                text: row.field.replace(/^data\./, "")
+                                text: row.modelData.field.replace(/^data\./, "")
                                 color: theme.accentAlt
                                 font.pixelSize: 10
                                 font.family: theme.monoFamily
@@ -449,8 +606,7 @@ Window {
                             }
 
                             Text {
-                                text: row.fileHits > 1 ? qsTr("这张卡 ") + row.fileHits + qsTr(" 处")
-                                                       : row.version
+                                text: row.modelData.version
                                 color: theme.textDim
                                 font.pixelSize: 9
                             }
@@ -460,7 +616,7 @@ Window {
                         Text {
                             width: parent.width - 230 - 210 - 24
                             y: (parent.height - height) / 2
-                            text: row.contextHtml
+                            text: row.modelData.contextHtml
                             textFormat: Text.StyledText
                             color: theme.textMuted
                             font.pixelSize: 11
@@ -470,6 +626,7 @@ Window {
                     }
 
                     Rectangle {
+                        visible: !row.isGroup
                         anchors.bottom: parent.bottom
                         width: parent.width
                         height: 1

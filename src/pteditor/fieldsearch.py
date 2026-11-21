@@ -202,7 +202,8 @@ class FileResult:
     folder: str
     version: str = ""
     card_name: str = ""
-    hit_count: int = 0
+    hit_count: int = 0        # 实际保存下来的明细条数（可能被 limit 截断）
+    match_count: int = 0      # 真实命中总数，用于排名
     hits: list[FieldHit] = field(default_factory=list)
     truncated: bool = False
     error: str = ""
@@ -240,16 +241,22 @@ def _snippet(text: str, offset: int, length: int) -> tuple[str, str, str]:
     return prefix, middle, suffix
 
 
-def search_text(
+def scan_text(
     text: str,
     pattern: re.Pattern[str],
     path: tuple,
-    limit: int,
-) -> list[FieldHit]:
+    budget: int,
+) -> tuple[list[FieldHit], int]:
+    """扫一个字段，返回 (最多 budget 条命中明细, 该字段的真实命中总数)。
+
+    真实总数要的是「这张卡到底提了多少次」，所以即使明细截断也要数完。
+    """
     hits: list[FieldHit] = []
+    total = 0
     for match in pattern.finditer(text):
-        if len(hits) >= limit:
-            break
+        total += 1
+        if len(hits) >= budget:
+            continue
         start, end = match.span()
         prefix, middle, suffix = _snippet(text, start, end - start)
         hits.append(
@@ -263,7 +270,7 @@ def search_text(
                 suffix=suffix,
             )
         )
-    return hits
+    return hits, total
 
 
 def search_file(
@@ -290,16 +297,17 @@ def search_file(
     result.version = card.version_label
     result.card_name = card.name
 
+    total = 0
     for field_path, text in flatten_strings(card.data, ("data",)):
         if not text:
             continue
-        hits = search_text(text, pattern, field_path, limit - len(result.hits))
+        hits, count = scan_text(text, pattern, field_path, limit - len(result.hits))
         result.hits.extend(hits)
-        if len(result.hits) >= limit:
-            result.truncated = True
-            break
+        total += count
 
     result.hit_count = len(result.hits)
+    result.match_count = total
+    result.truncated = total > len(result.hits)
     return result
 
 
@@ -438,7 +446,7 @@ def search_folder(
 
             if result.hits:
                 report.matched_files += 1
-                report.hits += len(result.hits)
+                report.hits += result.match_count
                 report.truncated = report.truncated or result.truncated
             report.results.append(result)
 

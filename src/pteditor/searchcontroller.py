@@ -137,23 +137,28 @@ class SearchController(QObject):
 
 
 def _payload(report: SearchReport, reused: bool) -> dict:
-    rows: list[dict] = []
+    # 按命中数从多到少分组；同分按目录/文件名，保证顺序稳定
+    ordered = sorted(
+        (result for result in report.results if result.hits),
+        key=lambda result: (-result.match_count, result.folder.lower(), result.name.lower()),
+    )
+
+    groups: list[dict] = []
+    shown = 0
     truncated_rows = False
 
-    for result in report.results:
-        if not result.hits:
-            continue
+    for result in ordered:
+        if shown >= MAX_ROWS:
+            truncated_rows = True
+            break
+
+        hits: list[dict] = []
         for hit in result.hits:
-            if len(rows) >= MAX_ROWS:
+            if shown >= MAX_ROWS:
                 truncated_rows = True
                 break
-            rows.append(
+            hits.append(
                 {
-                    "path": result.path,
-                    "name": result.name,
-                    "folder": result.folder,
-                    "version": result.version,
-                    "cardName": result.card_name,
                     "field": hit.field,
                     "offset": hit.offset,
                     "pathParts": list(hit.path),
@@ -165,12 +170,26 @@ def _payload(report: SearchReport, reused: bool) -> dict:
                         + "</b></font>"
                         + html.escape(hit.suffix)
                     ),
-                    "fileHits": result.hit_count,
-                    "fileTruncated": result.truncated,
                 }
             )
-        if truncated_rows:
+            shown += 1
+
+        if not hits:
             break
+
+        groups.append(
+            {
+                "path": result.path,
+                "name": result.name,
+                "folder": result.folder,
+                "version": result.version,
+                "cardName": result.card_name,
+                "count": result.match_count,
+                "shown": len(hits),
+                "partial": len(hits) < result.match_count,
+                "hits": hits,
+            }
+        )
 
     failures = [
         {"path": r.path, "name": r.name, "error": r.error}
@@ -193,6 +212,6 @@ def _payload(report: SearchReport, reused: bool) -> dict:
         "truncated": report.truncated,
         "rowsTruncated": truncated_rows,
         "elapsed": round(report.elapsed, 2),
-        "rows": rows,
+        "groups": groups,
         "failures": failures,
     }
