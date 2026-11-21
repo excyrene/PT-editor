@@ -410,7 +410,11 @@ Item {
                     required property var modelData
                     required property int index
 
-                    readonly property bool isHit: index === tab.hitChunk
+                    // 命中在哪一块、块内从哪到哪——三个都要监听，
+                    // 否则同一块里换位置时 isHit 没变化，选区就不会跟着走
+                    readonly property bool isHit: index === tab.hitChunk && tab.hitLength > 0
+                    readonly property int hitFrom: tab.hitStart
+                    readonly property int hitTo: tab.hitStart + tab.hitLength
 
                     width: bodyList.width - 20
                     x: 10
@@ -430,17 +434,17 @@ Item {
                     topPadding: 0
                     bottomPadding: 0
 
-                    onIsHitChanged: {
+                    function syncSelection() {
                         if (isHit)
-                            select(tab.hitStart, tab.hitStart + tab.hitLength)
-                        else
+                            select(hitFrom, hitTo)
+                        else if (selectionStart !== selectionEnd)
                             deselect()
                     }
 
-                    Component.onCompleted: {
-                        if (isHit)
-                            select(tab.hitStart, tab.hitStart + tab.hitLength)
-                    }
+                    onIsHitChanged: syncSelection()
+                    onHitFromChanged: syncSelection()
+                    onHitToChanged: syncSelection()
+                    Component.onCompleted: syncSelection()
 
                     // TextEdit 会自己处理滚轮，显式接管，保证滚动行为统一
                     WheelHandler {
