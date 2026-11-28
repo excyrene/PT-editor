@@ -102,6 +102,7 @@ PNG 文本块三种编码都要支持读取：`tEXt`（Latin-1）、`zTXt`（zli
 | P10 | 整文件夹字段检索：只读文本块、结果表、精确跳转 | ✅ 完成 |
 | P11 | 修复 JSON 页长文本滚动后空白（改分块 ListView） | ✅ 完成 |
 | P12 | 检索结果按命中数排名 + 分组标题 | ✅ 完成 |
+| P13 | 开源发布：身份改写、注解 tag 重建、远端配置 | ✅ 完成（推送待用户建库） |
 
 ---
 
@@ -665,6 +666,30 @@ JSON 里的 `"` `\` 换行都会转义，字符下标不能直接用。做法是
 - 真实点击：点分组标题、点明细行都触发 `openRequested`，带出 `['data','description']` + 偏移 + 命中词。
 - 全应用链路：`activateRow` → 主窗口打开「周野.png」→ 切 JSON → 状态栏 `已定位到 data.description`。
 - `pytest` 96 passed（新增 4 个：真实总数不被明细上限截断、分组按命中数排序、部分截断标注、分组携带第一个命中）；`--smoke-test` 退出码 0。
+
+### 2026-11-28 · P13 开源发布准备
+
+**做了什么**
+
+1. 文件整理（`04e56e8`，改写前提交）：README 更新到 0.2.0、`pyproject` 版本/作者、移除 `PT Editor.lnk`（内含本机绝对路径）、修 `.gitignore` 里 `node_modules/` 的行内注释（gitignore 不支持行内注释，那行其实一直没生效）。
+2. 整库备份：`git bundle create ... --all`（含分支与 tag），落在临时目录。
+3. 身份改写：`tools/publish.ps1 -User excyrene -Email 253425127+excyrene@users.noreply.github.com`。
+
+**踩到的坑**
+
+| 坑 | 现象 | 原因 / 解决 |
+|---|---|---|
+| `filter-branch` 不重写注解 tag 的 tagger | 21 个提交的作者都换了，`git cat-file -p v0.1.0` 里仍是 `loraine <loraine@users.noreply.local>` | tag 对象自带 tagger 身份，`--tag-name-filter` 只换指向不改 tagger。解决：删掉再 `git tag -a` 重建，脚本里已加这一步（`%(contents)` 取原文，写临时文件用 `-F` 传，避免 PowerShell 编码问题） |
+| `git remote get-url` 在无远端时中止脚本 | 改写完成后脚本直接退出，远端没加上 | 它写 stderr 且返回非零，撞上 `$ErrorActionPreference = "Stop"`。改成 `git config --get remote.<name>.url`（缺失时静默返回 1） |
+| 验证时把 blob 也算进去 | 扫到 1 个对象仍含占位邮箱，虚惊 | 那是 `tools/publish.ps1` 自身的检测字符串。身份泄漏只看 commit / tag 对象 |
+
+**验证**
+
+- 21 个提交的 tree 序列与改写前逐一相同（内容零变化，只有 SHA 变了）。
+- 全部 commit 的 author/committer、`v0.1.0` 的 tagger 均为 `excyrene <253425127+excyrene@users.noreply.github.com>`。
+- `git remote -v` → `origin https://github.com/excyrene/pt-editor.git`；**未推送**。
+
+**没做**：推送。等 GitHub 上的空仓库建好后执行 `git push -u origin main --tags`。
 
 
 ---

@@ -52,8 +52,50 @@ if ($hasPlaceholder) {
     Write-Host "no placeholder emails left, skipping rewrite"
 }
 
-$existing = git remote get-url $Remote 2>$null
-if ($existing) {
+# Annotated tag objects carry their own tagger identity, and filter-branch keeps
+# the original one. Without this step the placeholder address survives inside
+# the public tag object even though every commit looks clean.
+if ($hasPlaceholder) {
+    $retagScript = @'
+import os
+import subprocess
+import tempfile
+
+
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8")
+
+
+refs = git("for-each-ref", "--format=%(refname:short) %(objecttype) %(*objectname)", "refs/tags").stdout
+for line in refs.splitlines():
+    parts = line.split(" ")
+    if len(parts) < 3 or parts[1] != "tag":
+        continue
+    name, target = parts[0], parts[2]
+    message = git("tag", "-l", "--format=%(contents)", name).stdout
+    git("tag", "-d", name)
+    fd, path = tempfile.mkstemp(suffix=".txt")
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(message)
+    git("tag", "-a", name, target, "-F", path)
+    os.unlink(path)
+    print("retagged", name)
+'@
+    $retagFile = Join-Path ([System.IO.Path]::GetTempPath()) "pt-editor-retag.py"
+    Set-Content -Path $retagFile -Value $retagScript -Encoding ASCII
+    $py = "python"
+    if (Test-Path (Join-Path $root ".venv\Scripts\python.exe")) {
+        $py = Join-Path $root ".venv\Scripts\python.exe"
+    }
+    & $py $retagFile
+    if ($LASTEXITCODE -ne 0) { throw "retag failed" }
+    Remove-Item $retagFile -Force
+}
+
+# `git remote get-url` writes to stderr and returns non-zero when the remote is
+# missing, which aborts the script under $ErrorActionPreference = "Stop".
+$existing = git config --get "remote.$Remote.url"
+if ($LASTEXITCODE -eq 0 -and $existing) {
     git remote set-url $Remote $url
 } else {
     git remote add $Remote $url
