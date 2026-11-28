@@ -1,6 +1,7 @@
 # 依赖与构建产物
 .venv/
-node_modules/          # 2026-11-15 曾短暂使用 Electron，已弃用
+node_modules/
+# 2026-11-15 曾短暂使用 Electron，已弃用
 dist/
 build/
 out/
@@ -34,6 +35,9 @@ desktop.ini
 .idea/
 *.suo
 *.swp
+
+# 本地快捷方式（含本机绝对路径，不入库）
+*.lnk
 
 # 本地测试素材（角色卡可能含个人数据，不入库）
 samples/
